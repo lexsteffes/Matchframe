@@ -421,3 +421,26 @@ fieldset.field legend { padding: 0; margin-bottom: 6px; }
 .radios { display: flex; flex-direction: column; gap: 8px; color: var(--text); font-size: 14px; }
 .radios label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .radios input { accent-color: var(--accent); }
+
+/* ================= Tagging-Modus (Fokus) ================= */
+body.mf-focus .sidebar { display: none; }
+.analyse.focus { height: 100vh; min-height: 0; }
+.analyse.focus .analyse-head { padding: 8px 16px; gap: 10px; flex-wrap: nowrap; }
+.analyse.focus .analyse-title { display: flex; align-items: baseline; gap: 12px; }
+.analyse.focus .analyse-title .eyebrow { order: 2; }
+.analyse.focus .analyse-title h1 { font-size: 16px; margin: 0; flex-wrap: nowrap; white-space: nowrap; }
+.analyse.focus .analyse-title .score { padding: 1px 8px; }
+.analyse.focus .analyse-body { flex: 1; min-height: 0; flex-wrap: nowrap; align-items: stretch; gap: 12px; padding: 10px 12px 12px; }
+.analyse.focus .analyse-video { flex: 1 1 auto; min-height: 0; gap: 8px; }
+.analyse.focus .vp { flex: 1; min-height: 0; }
+.analyse.focus .vp-stage { flex: 1; min-height: 0; aspect-ratio: auto; }
+.analyse.focus .vp-bar { padding: 6px 12px 8px; gap: 4px; }
+.analyse.focus .vp-play { width: 34px; height: 34px; }
+.analyse.focus .tl { padding: 4px 12px 8px; }
+.analyse.focus .analyse-side { position: static; flex: 0 0 300px; max-width: 300px; max-height: none; min-height: 0; gap: 10px; }
+.analyse.focus .side-card { padding: 12px; gap: 10px; }
+.analyse.focus .scenes-card, .analyse.focus .assign-card:not(.assigning) { display: none; }
+.analyse.focus .tag-group { gap: 6px; }
+.analyse.focus .tag-grid { gap: 5px; }
+.analyse.focus .tag-btn { min-height: 36px; padding: 4px 6px 4px 10px; font-size: 12.5px; }
+@media (min-width: 1700px) { .analyse.focus .analyse-side { flex-basis: 360px; max-width: 360px; } }

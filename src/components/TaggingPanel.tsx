@@ -104,7 +104,7 @@ export function TaggingPanel(p: Props) {
         ))}
       </section>
 
-      <section className={'side-card' + (p.activeTag ? ' assigning' : '')}>
+      <section className={'side-card assign-card' + (p.activeTag ? ' assigning' : '')}>
         <div className="side-head">
           <h2>
             {p.activeTag ? (
@@ -149,7 +149,7 @@ export function TaggingPanel(p: Props) {
         )}
       </section>
 
-      <section className="side-card">
+      <section className="side-card scenes-card">
         <div className="side-head">
           <h2>
             Szenen <span className="muted">({p.tags.length})</span>

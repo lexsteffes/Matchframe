@@ -12,6 +12,13 @@ import { ProjectDialog } from './ProjectDialog'
 
 export function AnalyseView({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<Project | null>(null)
+  // Tagging-Modus: nur Video + Board, Menü ausgeblendet (Einstellung bleibt gespeichert)
+  const [focus, setFocus] = useState(() => localStorage.getItem('mf.focus') !== '0')
+  useEffect(() => {
+    localStorage.setItem('mf.focus', focus ? '1' : '0')
+    document.body.classList.toggle('mf-focus', focus)
+    return () => document.body.classList.remove('mf-focus')
+  }, [focus])
   const [error, setError] = useState<string | null>(null)
   const [src, setSrc] = useState<string | null>(null)
   const [videoError, setVideoError] = useState<string | null>(null)
@@ -243,7 +250,7 @@ export function AnalyseView({ projectId }: { projectId: string }) {
   if (!project) return <div className="page muted">Lade Projekt …</div>
 
   return (
-    <div className="analyse">
+    <div className={'analyse' + (focus ? ' focus' : '')}>
       <header className="analyse-head">
         <a href="#/projekte" className="icon-btn" aria-label="Zurück zu den Projekten">
           <Icon name="back" />
@@ -263,9 +270,18 @@ export function AnalyseView({ projectId }: { projectId: string }) {
           )}
           {saveState === 'error' && 'Speichern fehlgeschlagen'}
         </span>
-        <button className="btn ghost" onClick={() => setEditing(true)}>
-          <Icon name="edit" size={16} /> Spiel bearbeiten
+        <button
+          className={'btn ghost' + (focus ? ' small' : '')}
+          onClick={() => setFocus((f) => !f)}
+          title={focus ? 'Menü, Szenenliste und Notizen wieder einblenden' : 'Nur Video und Tagging-Board zeigen'}
+        >
+          <Icon name={focus ? 'sidebar' : 'focus'} size={16} /> {focus ? 'Normale Ansicht' : 'Tagging-Modus'}
         </button>
+        {!focus && (
+          <button className="btn ghost" onClick={() => setEditing(true)}>
+            <Icon name="edit" size={16} /> Spiel bearbeiten
+          </button>
+        )}
       </header>
 
       <div className="analyse-body">
@@ -351,10 +367,10 @@ export function AnalyseView({ projectId }: { projectId: string }) {
               }}
             />
           )}
-          <p className="shortcuts muted">
+          {!focus && <p className="shortcuts muted">
             <kbd>Leertaste</kbd> Start/Pause · <kbd>←</kbd> <kbd>→</kbd> 5 s · <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 1 s · <kbd>,</kbd> <kbd>.</kbd> Einzelbild ·{' '}
             <kbd>F</kbd> Vollbild · <kbd>M</kbd> Ton
-          </p>
+          </p>}
         </section>
 
         <aside className="analyse-side">
@@ -374,7 +390,7 @@ export function AnalyseView({ projectId }: { projectId: string }) {
               setActiveTagId(null)
             }}
           />
-          <NotesCard notes={project.notes} onChange={(notes) => update((p) => ({ ...p, notes }))} />
+          {!focus && <NotesCard notes={project.notes} onChange={(notes) => update((p) => ({ ...p, notes }))} />}
         </aside>
       </div>
 
