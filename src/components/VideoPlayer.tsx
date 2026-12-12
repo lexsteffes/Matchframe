@@ -128,10 +128,12 @@ export function VideoPlayer({
           break
         case 'f':
         case 'F':
+          if (e.shiftKey) break
           fullscreen()
           break
         case 'm':
         case 'M':
+          if (e.shiftKey) break
           v.muted = !v.muted
           break
       }

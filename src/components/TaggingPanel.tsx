@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Board, BoardAction, BoardCategory } from '../lib/boards'
+import { formatHotkey, hotkeyFromEvent } from '../lib/boards'
 import { fmtTime } from '../lib/format'
 import type { Player, Tag } from '../lib/store'
 import { Icon } from './Icon'
@@ -37,14 +38,14 @@ export function TaggingPanel(p: Props) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       if (t.closest('input, textarea, select, [contenteditable="true"], dialog')) return
-      if (e.metaKey || e.ctrlKey || e.altKey) return
       const { board, activeTag, onCloseAssign } = latest.current
       if (e.key === 'Escape' && activeTag) {
         onCloseAssign()
         return
       }
       if (!board) return
-      const key = e.key.toLowerCase()
+      const key = hotkeyFromEvent(e)
+      if (!key) return
       for (const c of board.categories)
         for (const a of c.actions)
           if (a.hotkey === key) {
@@ -95,7 +96,7 @@ export function TaggingPanel(p: Props) {
                   title={`${a.name}: −${a.pre} s / +${a.post} s`}
                 >
                   <span className="tag-name">{a.name}</span>
-                  {a.hotkey && <kbd>{a.hotkey.toUpperCase()}</kbd>}
+                  {a.hotkey && <kbd>{formatHotkey(a.hotkey)}</kbd>}
                 </button>
               ))}
             </div>

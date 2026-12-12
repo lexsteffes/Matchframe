@@ -16,6 +16,8 @@ import {
   type Board,
   type BoardAction,
   type BoardCategory,
+  hotkeyFromEvent,
+  formatHotkey,
 } from '../lib/boards'
 import { newId } from '../lib/store'
 
@@ -115,7 +117,7 @@ export function BoardsView() {
       <header className="page-head">
         <div>
           <h1>Tagging-Boards</h1>
-          <p className="muted">Aktionen per Drag &amp; Drop sortieren, Tastenkürzel durch Anklicken und Tastendruck festlegen.</p>
+          <p className="muted">Aktionen per Drag &amp; Drop sortieren, Tastenkürzel anklicken und Taste oder Kombination (z. B. ⇧A, ⌥1) drücken.</p>
         </div>
         <div className="row wrap">
           <span className={'save-state ' + saveState} role="status">
@@ -322,32 +324,50 @@ export function BoardsView() {
 
 function HotkeyInput({ value, problem, onChange }: { value?: string; problem?: string; onChange: (k: string | undefined) => void }) {
   const [listening, setListening] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null)
+  const latest = useRef(onChange)
+  useEffect(() => {
+    latest.current = onChange
+  })
+
+  // Safari fokussiert Buttons beim Anklicken nicht – daher global auf den nächsten Tastendruck hören.
+  useEffect(() => {
+    if (!listening) return
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') return setListening(false)
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        latest.current(undefined)
+        return setListening(false)
+      }
+      const k = hotkeyFromEvent(e)
+      if (!k) return // z. B. nur Shift gedrückt: auf die eigentliche Taste warten
+      if (!RESERVED_KEYS.has(k)) latest.current(k)
+      setListening(false)
+    }
+    const onDown = (e: PointerEvent) => {
+      if (!btn.current?.contains(e.target as Node)) setListening(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onDown, true)
+    }
+  }, [listening])
+
   return (
     <button
+      ref={btn}
       type="button"
       className={'hotkey' + (problem ? ' bad' : '') + (listening ? ' listening' : '')}
-      title={problem ?? 'Klicken und Taste drücken (Entf = entfernen)'}
-      aria-label={value ? `Tastenkürzel ${value.toUpperCase()}, zum Ändern klicken` : 'Tastenkürzel festlegen'}
-      onClick={() => setListening(true)}
-      onBlur={() => setListening(false)}
-      onKeyDown={(e) => {
-        if (!listening) return
-        e.preventDefault()
-        e.stopPropagation()
-        if (e.key === 'Escape') return setListening(false)
-        if (e.key === 'Backspace' || e.key === 'Delete') {
-          onChange(undefined)
-          return setListening(false)
-        }
-        if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
-          const k = e.key.toLowerCase()
-          if (!RESERVED_KEYS.has(k)) onChange(k)
-          setListening(false)
-        }
-      }}
+      title={problem ?? 'Klicken und Taste oder Kombination (⇧, ⌥, ⌃) drücken · Rückschritt = entfernen · Esc = abbrechen'}
+      aria-label={value ? `Tastenkürzel ${formatHotkey(value)}, zum Ändern klicken` : 'Tastenkürzel festlegen'}
+      onClick={() => setListening((l) => !l)}
     >
       <Icon name="keyboard" size={13} />
-      {listening ? 'Taste …' : value ? value.toUpperCase() : '–'}
+      {listening ? 'Taste …' : value ? formatHotkey(value) : '–'}
     </button>
   )
 }

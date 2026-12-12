@@ -36,6 +36,35 @@ export const DEFAULT_POST = 5
 /** Vom Videoplayer belegte Tasten – dürfen nicht als Tastenkürzel verwendet werden. */
 export const RESERVED_KEYS = new Set([' ', 'f', 'm', ',', '.'])
 
+/**
+ * Tastenkürzel aus einem Tastendruck. Format: optionale Modifier ("ctrl+", "alt+", "shift+")
+ * gefolgt von der Taste, z. B. "a", "shift+a", "alt+1". ⌘-Kombinationen gehören dem Browser.
+ * Gibt null zurück, wenn der Tastendruck kein gültiges Kürzel ist.
+ */
+export function hotkeyFromEvent(e: KeyboardEvent | { key: string; code: string; shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }): string | null {
+  if (e.metaKey) return null
+  if (['Shift', 'Alt', 'Control', 'Meta', 'CapsLock', 'Dead'].includes(e.key)) return null
+  let base: string | null = null
+  const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)
+  const letter = /^Key([A-Z])$/.exec(e.code)
+  if (digit) base = digit[1]
+  else if (!e.altKey && e.key.length === 1 && e.key !== ' ') base = e.key.toLowerCase()
+  else if (letter) base = letter[1].toLowerCase()
+  else if (e.key.length === 1 && e.key !== ' ') base = e.key.toLowerCase()
+  if (!base) return null
+  // Bei Sonderzeichen ist Shift schon im Zeichen enthalten (z. B. „!“), bei Buchstaben/Ziffern nicht.
+  const shift = e.shiftKey && (/^[\p{L}\d]$/u.test(base))
+  return (e.ctrlKey ? 'ctrl+' : '') + (e.altKey ? 'alt+' : '') + (shift ? 'shift+' : '') + base
+}
+
+/** Anzeige eines Kürzels im Mac-Stil, z. B. "⇧A", "⌥1". */
+export function formatHotkey(k: string): string {
+  const parts = k.split('+')
+  const base = parts.pop()!
+  const sym: Record<string, string> = { ctrl: '⌃', alt: '⌥', shift: '⇧' }
+  return parts.map((m) => sym[m] ?? m).join('') + base.toUpperCase()
+}
+
 export const CATEGORY_COLORS = ['#3DDC84', '#F59E0B', '#60A5FA', '#FACC15', '#F472B6', '#A78BFA', '#2DD4BF', '#F87171', '#94A3B8']
 
 export const DEFAULT_BOARD_ID = 'fussball-standard'
@@ -143,8 +172,8 @@ export function hotkeyProblems(b: Board): Map<string, string> {
       if (!a.hotkey) continue
       if (RESERVED_KEYS.has(a.hotkey)) problems.set(a.id, 'Diese Taste steuert den Videoplayer.')
       else if (seen.has(a.hotkey)) {
-        problems.set(a.id, `Taste „${a.hotkey.toUpperCase()}“ ist doppelt vergeben.`)
-        problems.set(seen.get(a.hotkey)!, `Taste „${a.hotkey.toUpperCase()}“ ist doppelt vergeben.`)
+        problems.set(a.id, `Taste „${formatHotkey(a.hotkey)}“ ist doppelt vergeben.`)
+        problems.set(seen.get(a.hotkey)!, `Taste „${formatHotkey(a.hotkey)}“ ist doppelt vergeben.`)
       } else seen.set(a.hotkey, a.id)
     }
   return problems
