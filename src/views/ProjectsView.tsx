@@ -101,7 +101,7 @@ export function ProjectsView() {
               <div className="card-foot">
                 {p.video ? (
                   <span className="chip">
-                    <Icon name="video" size={14} /> <span className="ellipsis">{p.video.name}</span>
+                    <Icon name={p.video.source === 'local' ? 'video' : 'dropbox'} size={14} /> <span className="ellipsis">{p.video.name}</span>
                   </span>
                 ) : (
                   <span className="chip warn">Kein Video zugeordnet</span>

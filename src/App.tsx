@@ -7,6 +7,7 @@ import { ConnectView } from './views/ConnectView'
 import { KaderView } from './views/KaderView'
 import { Placeholder } from './views/Placeholder'
 import { ProjectsView } from './views/ProjectsView'
+import { StorageView } from './views/StorageView'
 import TechTest from './views/TechTest'
 
 export default function App() {
@@ -51,6 +52,7 @@ export default function App() {
         {route.name === 'projekt' && <AnalyseView key={route.id} projectId={route.id} />}
         {route.name === 'kader' && <KaderView />}
         {route.name === 'technik' && <TechTest />}
+        {route.name === 'speicher' && <StorageView />}
         {route.name === 'bald' && <Placeholder what={route.what} />}
       </main>
     </div>

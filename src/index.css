@@ -316,3 +316,10 @@ fieldset.field legend { padding: 0; margin-bottom: 6px; }
   .analyse-head, .analyse-body { padding-left: 16px; padding-right: 16px; }
   .player-row { grid-template-columns: 60px minmax(0, 1fr) 90px auto; }
 }
+.btn.primary-soft { background: #1a2a1f; border-color: #2c5a3b; color: var(--text); font-weight: 600; }
+.btn.primary-soft:hover { background: #20352a; border-color: var(--accent); }
+.btn.disabled { opacity: 0.45; pointer-events: none; }
+.pick-group { padding: 8px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.storage-row { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.storage-row:last-child { border-bottom: 0; }
+.foot-links { flex-wrap: wrap; gap: 6px 12px; }

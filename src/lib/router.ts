@@ -8,6 +8,7 @@ export type Route =
   | { name: 'projekt'; id: string }
   | { name: 'kader' }
   | { name: 'technik' }
+  | { name: 'speicher' }
   | { name: 'bald'; what: string }
 
 export function parseRoute(hash: string): Route {
@@ -19,6 +20,8 @@ export function parseRoute(hash: string): Route {
       return { name: 'kader' }
     case 'technik':
       return { name: 'technik' }
+    case 'speicher':
+      return { name: 'speicher' }
     case 'boards':
     case 'szenen':
     case 'editor':

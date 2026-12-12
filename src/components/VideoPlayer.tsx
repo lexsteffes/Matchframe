@@ -9,7 +9,7 @@ const FRAME = 1 / 25
  * Großer Videoplayer mit eigener Steuerung und Tastenkürzeln:
  * Leertaste = Start/Pause, ←/→ = 5 s, Shift+←/→ = 1 s, , / . = Einzelbild, F = Vollbild, M = Ton
  */
-export function VideoPlayer({ src, onSourceError }: { src: string; onSourceError?: (resumeAt: number) => void }) {
+export function VideoPlayer({ src, remote = true, onSourceError }: { src: string; remote?: boolean; onSourceError?: (resumeAt: number) => void }) {
   const wrap = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false)
@@ -108,7 +108,7 @@ export function VideoPlayer({ src, onSourceError }: { src: string; onSourceError
         <video
           ref={video}
           src={src}
-          crossOrigin="anonymous"
+          crossOrigin={remote ? 'anonymous' : undefined}
           playsInline
           preload="auto"
           onLoadedMetadata={(e) => {

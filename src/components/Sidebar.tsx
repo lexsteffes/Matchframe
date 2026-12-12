@@ -40,6 +40,9 @@ export function Sidebar({ route, account, onDisconnect }: { route: Route; accoun
           </div>
         </div>
         <div className="foot-links">
+          <a href="#/speicher" className={route.name === 'speicher' ? 'active' : undefined}>
+            Lokale Videos
+          </a>
           <a href="#/technik" className={route.name === 'technik' ? 'active' : undefined}>
             Technik-Test
           </a>

@@ -22,9 +22,18 @@ export interface Squad {
 }
 
 export interface ProjectVideo {
-  path: string
+  /** 'local' = im lokalen Matchframe-Speicher auf dem Mac, sonst Dropbox */
+  source?: 'dropbox' | 'local'
+  /** Dropbox-Pfad (bei source 'dropbox') */
+  path?: string
+  /** ID im lokalen Speicher (bei source 'local') */
+  localId?: string
   name: string
   size: number
+}
+
+export function videoKey(v: ProjectVideo): string {
+  return v.source === 'local' ? 'local:' + v.localId : 'dropbox:' + (v.path ?? '').toLowerCase()
 }
 
 export interface Project {

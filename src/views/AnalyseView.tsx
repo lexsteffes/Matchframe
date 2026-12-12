@@ -3,6 +3,7 @@ import { Icon } from '../components/Icon'
 import { VideoPlayer } from '../components/VideoPlayer'
 import * as dbx from '../lib/dropbox'
 import { fmtDate } from '../lib/format'
+import { getLocalVideoFile, importLocalVideo } from '../lib/localVideos'
 import { loadProject, saveProject, type Project } from '../lib/store'
 import { ProjectDialog } from './ProjectDialog'
 
@@ -20,23 +21,54 @@ export function AnalyseView({ projectId }: { projectId: string }) {
       .catch((e) => setError(e.message))
   }, [projectId])
 
-  const videoPath = project?.video?.path
+  const video = project?.video
+  const isLocal = video?.source === 'local'
+  const videoRef = video ? (isLocal ? 'local:' + video.localId : 'dropbox:' + video.path) : null
+  const [missingLocal, setMissingLocal] = useState(false)
+
   const fetchLink = useCallback(async () => {
-    if (!videoPath) return
+    if (!videoRef) return
     setVideoError(null)
+    setMissingLocal(false)
+    if (videoRef.startsWith('local:')) {
+      const file = await getLocalVideoFile(videoRef.slice(6))
+      if (file) setSrc(URL.createObjectURL(file))
+      else setMissingLocal(true)
+      return
+    }
     try {
-      setSrc(await dbx.temporaryLink(videoPath))
+      setSrc(await dbx.temporaryLink(videoRef.slice(8)))
     } catch (e) {
       const msg = (e as Error).message
       setVideoError(msg.includes('not_found') ? 'Das Video wurde in Dropbox nicht gefunden (verschoben oder gelöscht?).' : msg)
     }
-  }, [videoPath])
+  }, [videoRef])
 
   useEffect(() => {
     linkRetries.current = 0
     setSrc(null)
     fetchLink()
   }, [fetchLink])
+
+  // Objekt-URLs lokaler Videos wieder freigeben
+  useEffect(() => () => {
+    if (src?.startsWith('blob:')) URL.revokeObjectURL(src)
+  }, [src])
+
+  const [readding, setReadding] = useState<number | null>(null)
+  async function readdLocal(file: File) {
+    if (!project) return
+    setVideoError(null)
+    setReadding(0)
+    try {
+      const v = await importLocalVideo(file, setReadding)
+      setProject(await saveProject({ ...project, video: { source: 'local', localId: v.id, name: v.name, size: v.size } }))
+    } catch (e) {
+      setVideoError((e as Error).message)
+    } finally {
+      setReadding(null)
+    }
+  }
 
   if (error)
     return (
@@ -90,13 +122,34 @@ export function AnalyseView({ projectId }: { projectId: string }) {
               </div>
             </div>
           )}
-          {project.video && !videoError && !src && <div className="video-empty muted">Verbinde mit Video …</div>}
+          {project.video && missingLocal && (
+            <div className="video-empty">
+              <Icon name="video" size={32} />
+              <p>
+                Das Video „{project.video.name}“ ist auf diesem Mac nicht (mehr) im Matchframe-Speicher.
+                <br />
+                Wähle die Originaldatei erneut aus – Tags und Notizen bleiben erhalten.
+              </p>
+              {readding !== null ? (
+                <div className="bar" style={{ width: 240 }}>
+                  <div style={{ width: `${readding * 100}%` }} />
+                </div>
+              ) : (
+                <label className="btn primary file-input">
+                  Video vom Mac auswählen …
+                  <input type="file" accept="video/*" onChange={(e) => e.target.files?.[0] && readdLocal(e.target.files[0])} />
+                </label>
+              )}
+            </div>
+          )}
+          {project.video && !videoError && !missingLocal && !src && <div className="video-empty muted">Lade Video …</div>}
           {src && (
             <VideoPlayer
               src={src}
+              remote={!isLocal}
               onSourceError={() => {
                 // Abgelaufener Link: einmal neu holen, danach Fehler anzeigen
-                if (linkRetries.current++ < 1) fetchLink()
+                if (!isLocal && linkRetries.current++ < 1) fetchLink()
                 else setVideoError('Das Video kann nicht abgespielt werden (Format oder Verbindung).')
               }}
             />
