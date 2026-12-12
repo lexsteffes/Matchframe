@@ -12,14 +12,16 @@ export interface ArrowShape {
 
 export type Shape = ArrowShape
 
-export function drawShapes(ctx: CanvasRenderingContext2D, w: number, h: number, shapes: Shape[]) {
+export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+
+export function drawShapes(ctx: Ctx2D, w: number, h: number, shapes: Shape[]) {
   const scale = w / 1280 // Linienstärke relativ zur Bildbreite
   for (const s of shapes) {
     if (s.kind === 'arrow') drawArrow(ctx, s, w, h, scale)
   }
 }
 
-function drawArrow(ctx: CanvasRenderingContext2D, a: ArrowShape, w: number, h: number, scale: number) {
+function drawArrow(ctx: Ctx2D, a: ArrowShape, w: number, h: number, scale: number) {
   const x1 = a.x1 * w
   const y1 = a.y1 * h
   const x2 = a.x2 * w

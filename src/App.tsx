@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as dbx from './lib/dropbox'
-import { detectCapabilities, exportClip, type ExportResult } from './lib/exporter'
+import { detectCapabilities, exportClip } from './lib/exporter'
+import { fastExportClip, fastExportSupported } from './lib/fastExporter'
 import { drawShapes, type Shape } from './lib/overlay'
 import { probeCors } from './lib/probe'
 
@@ -76,7 +77,7 @@ export default function App() {
   // ---------- Video ----------
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [source, setSource] = useState<{ src: string; name: string; crossOrigin: boolean } | null>(null)
+  const [source, setSource] = useState<{ src: string; name: string; crossOrigin: boolean; file?: File } | null>(null)
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -85,7 +86,10 @@ export default function App() {
   const [clipStart, setClipStart] = useState(0)
   const [clipLen, setClipLen] = useState(8)
 
+  const opening = useRef(false)
   async function openDropboxFile(f: dbx.DropboxEntry) {
+    if (opening.current) return
+    opening.current = true
     try {
       addLog('info', `Hole Streaming-Link für „${f.name}“ (${fmtBytes(f.size ?? 0)}) …`)
       const link = await dbx.temporaryLink(f.path_lower)
@@ -95,12 +99,14 @@ export default function App() {
       setShapes([])
     } catch (e) {
       addLog('err', (e as Error).message)
+    } finally {
+      opening.current = false
     }
   }
 
   function openLocalFile(file: File) {
     if (source && !source.crossOrigin) URL.revokeObjectURL(source.src)
-    setSource({ src: URL.createObjectURL(file), name: file.name, crossOrigin: false })
+    setSource({ src: URL.createObjectURL(file), name: file.name, crossOrigin: false, file })
     setShapes([])
     addLog('info', `Lokale Datei geöffnet: „${file.name}“ (${fmtBytes(file.size)})`)
   }
@@ -160,10 +166,10 @@ export default function App() {
   // ---------- Export ----------
   const [exporting, setExporting] = useState(false)
   const [progress, setProgress] = useState(0)
-  const [result, setResult] = useState<(ExportResult & { url: string }) | null>(null)
+  const [result, setResult] = useState<{ blob: Blob; url: string; method: string } | null>(null)
   const [uploading, setUploading] = useState(false)
 
-  async function runExport() {
+  async function runExport(method: 'alt' | 'neu') {
     if (!source) return
     videoRef.current?.pause()
     setExporting(true)
@@ -172,27 +178,45 @@ export default function App() {
     setResult(null)
     const start = clipStart
     const end = Math.min(duration || Infinity, start + clipLen)
-    addLog('info', `Export gestartet: ${fmtTime(start)}–${fmtTime(end)}, ${shapes.length} Zeichnung(en).`)
+    const label = method === 'neu' ? 'Neuer Export' : 'Alter Export'
+    addLog('info', `${label} gestartet: ${fmtTime(start)}–${fmtTime(end)}, ${shapes.length} Zeichnung(en).`)
     const t0 = performance.now()
     try {
-      const r = await exportClip({ src: source.src, crossOrigin: source.crossOrigin, start, end, shapes, onProgress: setProgress })
+      let blob: Blob
+      let detail: string
+      if (method === 'neu') {
+        const r = await fastExportClip({
+          source: source.file ?? source.src,
+          start,
+          end,
+          shapes,
+          onProgress: setProgress,
+          onInfo: (m) => addLog('info', m),
+        })
+        blob = r.blob
+        detail = `${r.width}×${r.height}, ${fmtBytes(r.blob.size)}` + (r.bytesFetched !== null ? `, aus Dropbox geladen: ${fmtBytes(r.bytesFetched)}` : '')
+      } else {
+        const r = await exportClip({ src: source.src, crossOrigin: source.crossOrigin, start, end, shapes, onProgress: setProgress })
+        blob = r.blob
+        detail = `${r.width}×${r.height}, ${fmtBytes(r.blob.size)}, Format ${r.mimeType}`
+      }
       const secs = ((performance.now() - t0) / 1000).toFixed(1)
-      addLog('ok', `Export fertig in ${secs} s: ${r.width}×${r.height}, ${fmtBytes(r.blob.size)}, Format ${r.mimeType}`)
-      setResult({ ...r, url: URL.createObjectURL(r.blob) })
+      addLog('ok', `${label} fertig in ${secs} s (Clip ${(end - start).toFixed(1)} s): ${detail}`)
+      setResult({ blob, url: URL.createObjectURL(blob), method })
     } catch (e) {
-      addLog('err', 'Export fehlgeschlagen: ' + (e as Error).message)
+      addLog('err', `${label} fehlgeschlagen: ` + (e as Error).message)
     } finally {
       setExporting(false)
     }
   }
 
   function fileExt() {
-    return result?.mimeType.startsWith('video/mp4') ? 'mp4' : 'webm'
+    return result?.blob.type.startsWith('video/mp4') ? 'mp4' : 'webm'
   }
 
   function exportName() {
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
-    return `matchframe-test-${stamp}.${fileExt()}`
+    return `matchframe-test-${result?.method ?? ''}-${stamp}.${fileExt()}`
   }
 
   async function uploadResult() {
@@ -421,8 +445,11 @@ export default function App() {
                 <input type="number" min={2} max={60} value={clipLen} onChange={(e) => setClipLen(Math.max(1, Number(e.target.value)))} />
               </label>
             </div>
-            <button className="btn primary" disabled={!source || exporting} onClick={runExport}>
-              {exporting ? `Exportiere … ${Math.round(progress * 100)} %` : 'Clip mit Zeichnung exportieren'}
+            <button className="btn primary" disabled={!source || exporting || !fastExportSupported()} onClick={() => runExport('neu')}>
+              {exporting ? `Exportiere … ${Math.round(progress * 100)} %` : 'Neuer Export (Test)'}
+            </button>
+            <button className="btn ghost" disabled={!source || exporting} onClick={() => runExport('alt')}>
+              Alter Export (zum Vergleich)
             </button>
             {exporting && (
               <div className="bar">
