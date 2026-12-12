@@ -194,3 +194,84 @@ export async function upload(path: string, data: Blob): Promise<DropboxEntry> {
   if (!res.ok) throw new Error('Upload fehlgeschlagen: ' + res.status + ' ' + (await res.text()))
   return res.json()
 }
+
+/** Lädt eine Datei als Text herunter. Gibt null zurück, wenn sie nicht existiert. */
+export async function downloadText(path: string): Promise<string | null> {
+  const res = await fetch('https://content.dropboxapi.com/2/files/download', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + (await accessToken()),
+      'Dropbox-API-Arg': headerSafeJson({ path }),
+    },
+  })
+  if (res.status === 409) return null // path/not_found
+  if (!res.ok) throw new Error(`Download fehlgeschlagen (${path}): ${res.status}`)
+  return res.text()
+}
+
+/** Speichert Text/JSON und überschreibt eine vorhandene Datei. */
+export async function writeFile(path: string, data: Blob | string): Promise<DropboxEntry> {
+  const res = await fetch('https://content.dropboxapi.com/2/files/upload', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + (await accessToken()),
+      'Content-Type': 'application/octet-stream',
+      'Dropbox-API-Arg': headerSafeJson({ path, mode: 'overwrite', mute: true }),
+    },
+    body: data,
+  })
+  if (!res.ok) throw new Error('Speichern fehlgeschlagen: ' + res.status + ' ' + (await res.text()))
+  return res.json()
+}
+
+export async function deletePath(path: string): Promise<void> {
+  await rpc('files/delete_v2', { path })
+}
+
+/**
+ * Lädt große Dateien (z. B. ganze Spiele) in Stücken hoch.
+ * Dropbox erlaubt so Dateien bis 350 GB.
+ */
+export async function uploadLarge(
+  path: string,
+  file: Blob,
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<DropboxEntry> {
+  const CHUNK = 16 * 1024 * 1024
+  const content = async (endpoint: string, arg: unknown, body: Blob) => {
+    const res = await fetch('https://content.dropboxapi.com/2/' + endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + (await accessToken()),
+        'Content-Type': 'application/octet-stream',
+        'Dropbox-API-Arg': headerSafeJson(arg),
+      },
+      body,
+      signal,
+    })
+    if (!res.ok) throw new Error(`Upload fehlgeschlagen (${endpoint}): ${res.status} ${await res.text()}`)
+    return res.json()
+  }
+
+  if (file.size <= CHUNK) {
+    const r = await content('files/upload', { path, mode: 'add', autorename: true, mute: true }, file)
+    onProgress?.(1)
+    return r
+  }
+  const { session_id } = await content('files/upload_session/start', { close: false }, file.slice(0, CHUNK))
+  let offset = CHUNK
+  onProgress?.(offset / file.size)
+  while (file.size - offset > CHUNK) {
+    await content('files/upload_session/append_v2', { cursor: { session_id, offset }, close: false }, file.slice(offset, offset + CHUNK))
+    offset += CHUNK
+    onProgress?.(offset / file.size)
+  }
+  const r = await content(
+    'files/upload_session/finish',
+    { cursor: { session_id, offset }, commit: { path, mode: 'add', autorename: true, mute: true } },
+    file.slice(offset),
+  )
+  onProgress?.(1)
+  return r
+}

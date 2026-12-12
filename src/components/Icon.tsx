@@ -1,0 +1,64 @@
+// Schlichte Strich-Icons (24×24), Farbe über currentColor.
+const paths: Record<string, string> = {
+  projects: 'M3 7h18M3 12h18M3 17h12',
+  analyse: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
+  boards: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  scenes: 'M3 5h18v14H3zM3 9h18M8 5v4M16 5v4',
+  editor: 'M4 20l4-1 11-11-3-3L5 16z',
+  export: 'M12 4v12M7 11l5 5 5-5M4 20h16',
+  squad: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M17 3.5a4 4 0 0 1 0 7.5M22 21v-1a6 6 0 0 0-4-5.6',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  plus: 'M12 5v14M5 12h14',
+  close: 'M6 6l12 12M18 6L6 18',
+  edit: 'M4 20l4-1 11-11-3-3L5 16zM14 6l3 3',
+  trash: 'M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3',
+  back: 'M15 18l-6-6 6-6',
+  video: 'M3 6h13v12H3zM16 10l5-3v10l-5-3',
+  upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
+  refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+  check: 'M5 12l5 5 9-10',
+  play: 'M7 4l13 8-13 8z',
+  pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
+  rewind: 'M11 6l-7 6 7 6zM20 6l-7 6 7 6z',
+  forward: 'M13 6l7 6-7 6zM4 6l7 6-7 6z',
+  stepBack: 'M18 6l-8 6 8 6zM6 6v12',
+  stepFwd: 'M6 6l8 6-8 6zM18 6v12',
+  volume: 'M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6',
+  mute: 'M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6',
+  fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  dropbox: 'M7 3l5 3.2L7 9.4 2 6.2zM17 3l5 3.2-5 3.2-5-3.2zM2 12.6l5-3.2 5 3.2-5 3.2zM17 9.4l5 3.2-5 3.2-5-3.2zM7 17l5-3.2 5 3.2-5 3.2z',
+  calendar: 'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4',
+  note: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5',
+}
+
+const filled = new Set(['play', 'pause', 'rewind', 'forward', 'stepBack', 'stepFwd'])
+
+export function Icon({ name, size = 18, className }: { name: keyof typeof paths | string; size?: number; className?: string }) {
+  const d = paths[name] ?? ''
+  const fill = filled.has(name)
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={fill ? 'currentColor' : 'none'}
+      stroke={fill ? 'none' : 'currentColor'}
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
+  )
+}
+
+export function Logo({ size = 28 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
+      <rect x="2" y="5" width="24" height="18" rx="4" fill="none" stroke="var(--accent)" strokeWidth="2.2" />
+      <path d="M11 10l7 4-7 4z" fill="var(--accent)" />
+    </svg>
+  )
+}
