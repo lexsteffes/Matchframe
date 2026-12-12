@@ -6,7 +6,7 @@ const TOKEN_STORAGE = 'mf.dropbox.token'
 const VERIFIER_STORAGE = 'mf.dropbox.pkceVerifier'
 
 /** Fest eingebauter App-Key. Leer lassen, dann wird er in der App eingegeben. */
-export const BUILT_IN_APP_KEY = ''
+export const BUILT_IN_APP_KEY = 'kmukunv4bsqmw16'
 
 interface StoredToken {
   accessToken: string
