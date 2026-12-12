@@ -68,7 +68,10 @@ export async function fastExportClip(opts: FastExportOptions): Promise<FastExpor
     const scale = Math.min(1, (opts.maxHeight ?? 1080) / srcH)
     const width = Math.round((srcW * scale) / 2) * 2
     const height = Math.round((srcH * scale) / 2) * 2
-    opts.onInfo?.(`Quelle: ${srcW}×${srcH}, Codec ${track.codec ?? 'unbekannt'}`)
+    const firstTs = await track.getFirstTimestamp()
+    opts.onInfo?.(
+      `Quelle: ${srcW}×${srcH}, Codec ${track.codec ?? 'unbekannt'}, erster Zeitstempel ${firstTs.toFixed(3)} s, Ausschnitt ${opts.start.toFixed(2)}–${opts.end.toFixed(2)} s`,
+    )
 
     const canvas = new OffscreenCanvas(width, height)
     const ctx = canvas.getContext('2d')!

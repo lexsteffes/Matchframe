@@ -372,7 +372,13 @@ export default function App() {
                   onError={() => addLog('err', 'Video kann nicht abgespielt werden (Format oder Freigabe).')}
                   onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
                   onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
+                  onPause={(e) => {
+                    setPlaying(false)
+                    setClipStart(e.currentTarget.currentTime)
+                  }}
+                  onSeeked={(e) => {
+                    if (e.currentTarget.paused) setClipStart(e.currentTarget.currentTime)
+                  }}
                 />
                 <canvas
                   ref={canvasRef}
@@ -421,7 +427,7 @@ export default function App() {
               Zeichnungen löschen
             </button>
           </div>
-          <p className="hint">Tipp: Video anhalten und mit gedrückter Maustaste einen Pfeil ziehen.</p>
+          <p className="hint">Tipp: Video anhalten und mit gedrückter Maustaste einen Pfeil ziehen. Der Export beginnt automatisch an der Stelle, an der du das Video angehalten hast.</p>
         </section>
 
         {/* Schritt 4: Export */}
