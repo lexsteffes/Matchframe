@@ -270,6 +270,9 @@ export function AnalyseView({ projectId }: { projectId: string }) {
           )}
           {saveState === 'error' && 'Speichern fehlgeschlagen'}
         </span>
+        <a className={'btn ghost' + (focus ? ' small' : '')} href={`#/szenen/${encodeURIComponent(projectId)}`} title="Szenen dieses Spiels in der Bibliothek ansehen">
+          <Icon name="scenes" size={16} /> Szenen
+        </a>
         <button
           className={'btn ghost' + (focus ? ' small' : '')}
           onClick={() => setFocus((f) => !f)}

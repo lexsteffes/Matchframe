@@ -10,6 +10,7 @@ export type Route =
   | { name: 'technik' }
   | { name: 'speicher' }
   | { name: 'boards' }
+  | { name: 'szenen'; projectId?: string }
   | { name: 'bald'; what: string }
 
 export function parseRoute(hash: string): Route {
@@ -26,6 +27,7 @@ export function parseRoute(hash: string): Route {
     case 'boards':
       return { name: 'boards' }
     case 'szenen':
+      return { name: 'szenen', projectId: parts[1] ? decodeURIComponent(parts[1]) : undefined }
     case 'editor':
     case 'export':
       return { name: 'bald', what: parts[0] }

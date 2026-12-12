@@ -4,7 +4,7 @@ import { Icon, Logo } from './Icon'
 const items: { href: string; label: string; icon: string; match: (r: Route) => boolean; soon?: string }[] = [
   { href: '#/projekte', label: 'Projekte', icon: 'projects', match: (r) => r.name === 'projekte' || r.name === 'projekt' },
   { href: '#/boards', label: 'Tagging-Boards', icon: 'boards', match: (r) => r.name === 'boards' },
-  { href: '#/szenen', label: 'Szenen', icon: 'scenes', match: (r) => r.name === 'bald' && r.what === 'szenen', soon: 'M3' },
+  { href: '#/szenen', label: 'Szenen', icon: 'scenes', match: (r) => r.name === 'szenen' },
   { href: '#/editor', label: 'Clip-Editor', icon: 'editor', match: (r) => r.name === 'bald' && r.what === 'editor', soon: 'M4' },
   { href: '#/export', label: 'Export', icon: 'export', match: (r) => r.name === 'bald' && r.what === 'export', soon: 'M5' },
   { href: '#/kader', label: 'Kader', icon: 'squad', match: (r) => r.name === 'kader' },
