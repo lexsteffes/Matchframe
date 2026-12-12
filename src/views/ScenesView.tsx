@@ -800,6 +800,8 @@ function TrimBar({ clip, apiRef, onChange }: { clip: Clip; apiRef: React.RefObje
     return [Math.max(0, c.start - 10), Math.min(d, c.end + 10)]
   }
   const [win, setWin] = useState<[number, number]>(() => calcWin(clip))
+  /** Zeit am gezogenen Griff (für die Anzeige über dem Griff) */
+  const [dragT, setDragT] = useState<number | null>(null)
   useEffect(() => {
     if (!dragging.current) setWin(calcWin(clip))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -827,10 +829,20 @@ function TrimBar({ clip, apiRef, onChange }: { clip: Clip; apiRef: React.RefObje
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [win, apiRef])
 
+  // Beim Verschieben zeigt das Video immer das Bild an der neuen Grenze
   const nudge = (which: 'start' | 'end', d: number) => {
     const c = latestClip.current
-    if (which === 'start') onChange(Math.min(c.start + d, c.end - 1), c.end)
-    else onChange(c.start, Math.max(c.end + d, c.start + 1))
+    const api = apiRef.current
+    api?.pause()
+    if (which === 'start') {
+      const t = Math.max(0, Math.min(c.start + d, c.end - 1))
+      onChange(t, c.end)
+      api?.seek(t)
+    } else {
+      const t = Math.min(api?.getDuration() || Infinity, Math.max(c.end + d, c.start + 1))
+      onChange(c.start, t)
+      api?.seek(t)
+    }
   }
   const toNow = (which: 'start' | 'end') => {
     const api = apiRef.current
@@ -852,14 +864,17 @@ function TrimBar({ clip, apiRef, onChange }: { clip: Clip; apiRef: React.RefObje
     },
     onPointerMove: (e: React.PointerEvent) => {
       if (dragging.current !== which) return
-      const t = timeAt(e.clientX)
       const c = latestClip.current
-      if (which === 'start') onChange(Math.min(t, c.end - 1), c.end)
-      else onChange(c.start, Math.max(t, c.start + 1))
-      apiRef.current?.seek(t)
+      let t = timeAt(e.clientX)
+      t = which === 'start' ? Math.min(t, c.end - 1) : Math.max(t, c.start + 1)
+      if (which === 'start') onChange(t, c.end)
+      else onChange(c.start, t)
+      setDragT(t)
+      apiRef.current?.scrub(t)
     },
     onPointerUp: () => {
       dragging.current = null
+      setDragT(null)
       setWin(calcWin(latestClip.current))
     },
   })
@@ -873,7 +888,20 @@ function TrimBar({ clip, apiRef, onChange }: { clip: Clip; apiRef: React.RefObje
         <button className="tbtn" onClick={() => nudge('start', 1)} title="1 s später beginnen" aria-label="Anfang 1 s später">+1</button>
         <button className="tbtn key" onClick={() => toNow('start')} title="Anfang auf aktuelle Position setzen (Taste I)">I</button>
       </div>
-      <div ref={track} className="trim-track" onPointerDown={(e) => apiRef.current?.seek(timeAt(e.clientX))}>
+      <div
+        ref={track}
+        className="trim-track"
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId)
+          apiRef.current?.seek(timeAt(e.clientX))
+        }}
+        onPointerMove={(e) => e.buttons === 1 && !dragging.current && apiRef.current?.scrub(timeAt(e.clientX))}
+      >
+        {dragT !== null && (
+          <span className="trim-tip" style={{ left: pct(dragT) }}>
+            {fmtTime(dragT, true)}
+          </span>
+        )}
         <div className="trim-sel" style={{ left: pct(clip.start), width: `${((clip.end - clip.start) / span) * 100}%`, background: clip.tag.color }} />
         <div className="trim-handle" style={{ left: pct(clip.start), borderColor: clip.tag.color }} {...handle('start')} role="slider" aria-label="Anfang der Szene" aria-valuenow={clip.start} />
         <div className="trim-handle" style={{ left: pct(clip.end), borderColor: clip.tag.color }} {...handle('end')} role="slider" aria-label="Ende der Szene" aria-valuenow={clip.end} />

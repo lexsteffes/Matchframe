@@ -11,6 +11,8 @@ export interface PlayerApi {
   getDuration(): number
   isPaused(): boolean
   seek(t: number): void
+  /** Für Ziehen/Scrubben: springt flüssig, ohne Sprünge zu stauen (nächster Sprung erst nach dem vorherigen). */
+  scrub(t: number): void
   play(): void
   pause(): void
 }
@@ -45,6 +47,7 @@ export function VideoPlayer({
   const [muted, setMuted] = useState(false)
   const [waiting, setWaiting] = useState(true)
   const resumeAt = useRef(0)
+  const scrubTarget = useRef<number | null>(null)
 
   // Zeit flüssig aktualisieren (timeupdate feuert nur ~4×/s)
   useEffect(() => {
@@ -87,6 +90,20 @@ export function VideoPlayer({
       getDuration: () => video.current?.duration || 0,
       isPaused: () => video.current?.paused ?? true,
       seek,
+      scrub: (t: number) => {
+        const v = video.current
+        if (!v) return
+        scrubTarget.current = t
+        if (v.seeking) return
+        const go = () => {
+          const target = scrubTarget.current
+          if (target === null) return
+          scrubTarget.current = null
+          v.currentTime = Math.max(0, Math.min(v.duration || 0, target))
+          v.addEventListener('seeked', go, { once: true })
+        }
+        go()
+      },
       play: () => void video.current?.play().catch(() => {}),
       pause: () => video.current?.pause(),
     }
