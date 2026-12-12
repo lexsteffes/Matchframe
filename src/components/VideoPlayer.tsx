@@ -1,15 +1,40 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { fmtTime } from '../lib/format'
 import { Icon } from './Icon'
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2]
 const FRAME = 1 / 25
 
+/** Steuerung des Players von außen (Tagging, Timeline). */
+export interface PlayerApi {
+  getTime(): number
+  getDuration(): number
+  isPaused(): boolean
+  seek(t: number): void
+  play(): void
+  pause(): void
+}
+
 /**
  * Großer Videoplayer mit eigener Steuerung und Tastenkürzeln:
  * Leertaste = Start/Pause, ←/→ = 5 s, Shift+←/→ = 1 s, , / . = Einzelbild, F = Vollbild, M = Ton
  */
-export function VideoPlayer({ src, remote = true, onSourceError }: { src: string; remote?: boolean; onSourceError?: (resumeAt: number) => void }) {
+export function VideoPlayer({
+  src,
+  remote = true,
+  onSourceError,
+  apiRef,
+  onDuration,
+  below,
+}: {
+  src: string
+  remote?: boolean
+  onSourceError?: (resumeAt: number) => void
+  apiRef?: RefObject<PlayerApi | null>
+  onDuration?: (d: number) => void
+  /** Inhalt unter der Steuerleiste (z. B. Tag-Timeline), bleibt im Vollbild sichtbar */
+  below?: ReactNode
+}) {
   const wrap = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false)
@@ -54,6 +79,21 @@ export function VideoPlayer({ src, remote = true, onSourceError }: { src: string
     },
     [seek],
   )
+
+  useEffect(() => {
+    if (!apiRef) return
+    apiRef.current = {
+      getTime: () => video.current?.currentTime ?? 0,
+      getDuration: () => video.current?.duration || 0,
+      isPaused: () => video.current?.paused ?? true,
+      seek,
+      play: () => void video.current?.play().catch(() => {}),
+      pause: () => video.current?.pause(),
+    }
+    return () => {
+      apiRef.current = null
+    }
+  }, [apiRef, seek])
 
   const fullscreen = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen()
@@ -113,6 +153,7 @@ export function VideoPlayer({ src, remote = true, onSourceError }: { src: string
           preload="auto"
           onLoadedMetadata={(e) => {
             setDuration(e.currentTarget.duration)
+            onDuration?.(e.currentTarget.duration)
             if (resumeAt.current) e.currentTarget.currentTime = resumeAt.current
           }}
           onPlay={() => setPlaying(true)}
@@ -204,6 +245,7 @@ export function VideoPlayer({ src, remote = true, onSourceError }: { src: string
           </div>
         </div>
       </div>
+      {below}
     </div>
   )
 }

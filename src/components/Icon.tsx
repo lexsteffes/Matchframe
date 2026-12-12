@@ -27,6 +27,7 @@ const paths: Record<string, string> = {
   mute: 'M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6',
   fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   dropbox: 'M7 3l5 3.2L7 9.4 2 6.2zM17 3l5 3.2-5 3.2-5-3.2zM2 12.6l5-3.2 5 3.2-5 3.2zM17 9.4l5 3.2-5 3.2-5-3.2zM7 17l5-3.2 5 3.2-5 3.2z',
+  keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10',
   calendar: 'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4',
   note: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5',
 }

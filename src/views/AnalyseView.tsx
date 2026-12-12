@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
-import { VideoPlayer } from '../components/VideoPlayer'
+import { TaggingPanel } from '../components/TaggingPanel'
+import { TagTimeline } from '../components/TagTimeline'
+import { VideoPlayer, type PlayerApi } from '../components/VideoPlayer'
+import { listBoards, type Board, type BoardAction, type BoardCategory } from '../lib/boards'
 import * as dbx from '../lib/dropbox'
 import { fmtDate } from '../lib/format'
 import { getLocalVideoFile, importLocalVideo, importLocalVideoFromUrl } from '../lib/localVideos'
-import { findDropboxCopy, loadProject, saveProject, type Project } from '../lib/store'
+import { findDropboxCopy, loadProject, loadSquad, newId, saveProject, type Player, type Project, type Tag } from '../lib/store'
 import { ProjectDialog } from './ProjectDialog'
 
 export function AnalyseView({ projectId }: { projectId: string }) {
@@ -30,12 +33,58 @@ export function AnalyseView({ projectId }: { projectId: string }) {
   const projectRef = useRef(project)
   projectRef.current = project
 
-  /** Dropbox-Pfad des Originals merken (z. B. nachdem die Dropbox-App es im Hintergrund hochgeladen hat). */
-  const rememberBackup = useCallback(async (path: string) => {
-    const p = projectRef.current
-    if (!p?.video || p.video.path === path) return
-    setProject(await saveProject({ ...p, video: { ...p.video, path } }))
+  // ---------- Speichern: alle Änderungen laufen über update(), gespeichert wird gebündelt ----------
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const saveTimer = useRef<number | undefined>(undefined)
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve())
+  const doSave = useCallback(() => {
+    saveTimer.current = undefined
+    const snapshot = projectRef.current
+    if (!snapshot) return
+    saveChain.current = saveChain.current
+      .then(() => saveProject(snapshot))
+      .then(() => !saveTimer.current && setSaveState('saved'))
+      .catch(() => setSaveState('error'))
   }, [])
+  const update = useCallback(
+    (fn: (p: Project) => Project, immediate = false) => {
+      const cur = projectRef.current
+      if (!cur) return
+      const next = fn(cur)
+      projectRef.current = next
+      setProject(next)
+      setSaveState('saving')
+      clearTimeout(saveTimer.current)
+      saveTimer.current = window.setTimeout(doSave, immediate ? 0 : 800)
+    },
+    [doSave],
+  )
+  // ausstehende Änderungen beim Verlassen sofort speichern
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (saveTimer.current) {
+        doSave()
+        e.preventDefault()
+      }
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current)
+        doSave()
+      }
+    }
+  }, [doSave])
+
+  /** Dropbox-Pfad des Originals merken (z. B. nachdem die Dropbox-App es im Hintergrund hochgeladen hat). */
+  const rememberBackup = useCallback(
+    (path: string) => {
+      if (!projectRef.current?.video || projectRef.current.video.path === path) return
+      update((p) => ({ ...p, video: { ...p.video!, path } }), true)
+    },
+    [update],
+  )
 
   const fetchLink = useCallback(async () => {
     const v = projectRef.current?.video
@@ -98,12 +147,88 @@ export function AnalyseView({ projectId }: { projectId: string }) {
           ? await importLocalVideo(source, setReadding)
           : await importLocalVideoFromUrl(source.link, p.video.name, p.video.size, setReadding)
       const path = source instanceof File ? p.video.path : source.path
-      setProject(await saveProject({ ...p, video: { source: 'local', localId: v.id, name: v.name, size: v.size, path } }))
+      update((cur) => ({ ...cur, video: { source: 'local', localId: v.id, name: v.name, size: v.size, path } }), true)
     } catch (e) {
       setVideoError((e as Error).message)
     } finally {
       setReadding(null)
     }
+  }
+
+  // ---------- Tagging ----------
+  const apiRef = useRef<PlayerApi | null>(null)
+  const [duration, setDuration] = useState(0)
+  const [boards, setBoards] = useState<Board[]>([])
+  const [players, setPlayers] = useState<Player[]>([])
+  const [activeTagId, setActiveTagId] = useState<string | null>(null)
+  const assignTimer = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    listBoards()
+      .then(setBoards)
+      .catch(() => setBoards([]))
+    loadSquad()
+      .then((s) => setPlayers([...s.players].sort((a, b) => (a.number ?? 999) - (b.number ?? 999))))
+      .catch(() => setPlayers([]))
+  }, [])
+
+  const board = useMemo(() => boards.find((b) => b.id === project?.boardId) ?? boards[0] ?? null, [boards, project?.boardId])
+  const tags = useMemo(() => project?.tags ?? [], [project?.tags])
+  const activeTag = tags.find((t) => t.id === activeTagId) ?? null
+  const categoryOrder = useMemo(() => board?.categories.map((c) => ({ name: c.name, color: c.color })) ?? [], [board])
+
+  /** Spielerauswahl nach einem neuen Tag schließt sich nach 8 s Inaktivität von selbst. */
+  const armAssignTimeout = useCallback(() => {
+    clearTimeout(assignTimer.current)
+    assignTimer.current = window.setTimeout(() => setActiveTagId(null), 8000)
+  }, [])
+
+  const onTag = useCallback(
+    (a: BoardAction, c: BoardCategory) => {
+      const api = apiRef.current
+      if (!api) return
+      const t = api.getTime()
+      const dur = api.getDuration() || Infinity
+      const tag: Tag = {
+        id: newId(),
+        actionId: a.id,
+        name: a.name,
+        category: c.name,
+        color: c.color,
+        time: t,
+        start: Math.max(0, t - a.pre),
+        end: Math.min(dur, t + a.post),
+        players: [],
+        createdAt: new Date().toISOString(),
+      }
+      update((p) => ({ ...p, tags: [...(p.tags ?? []), tag] }))
+      setActiveTagId(tag.id)
+      armAssignTimeout()
+    },
+    [update, armAssignTimeout],
+  )
+
+  const togglePlayer = (playerId: string) => {
+    if (!activeTagId) return
+    update((p) => ({
+      ...p,
+      tags: (p.tags ?? []).map((t) =>
+        t.id === activeTagId ? { ...t, players: t.players.includes(playerId) ? t.players.filter((x) => x !== playerId) : [...t.players, playerId] } : t,
+      ),
+    }))
+    if (assignTimer.current) armAssignTimeout()
+  }
+
+  const selectTag = (t: Tag) => {
+    clearTimeout(assignTimer.current)
+    assignTimer.current = undefined
+    setActiveTagId(t.id)
+    apiRef.current?.seek(t.start)
+  }
+
+  const deleteTag = (id: string) => {
+    if (activeTagId === id) setActiveTagId(null)
+    update((p) => ({ ...p, tags: (p.tags ?? []).filter((t) => t.id !== id) }))
   }
 
   if (error)
@@ -129,6 +254,15 @@ export function AnalyseView({ projectId }: { projectId: string }) {
             {project.home} <span className="score">{project.score ? `${project.score.home} : ${project.score.away}` : '–'}</span> {project.away}
           </h1>
         </div>
+        <span className={'save-state ' + saveState} role="status">
+          {saveState === 'saving' && 'Speichere …'}
+          {saveState === 'saved' && (
+            <>
+              <Icon name="check" size={14} /> Gespeichert
+            </>
+          )}
+          {saveState === 'error' && 'Speichern fehlgeschlagen'}
+        </span>
         <button className="btn ghost" onClick={() => setEditing(true)}>
           <Icon name="edit" size={16} /> Spiel bearbeiten
         </button>
@@ -198,6 +332,18 @@ export function AnalyseView({ projectId }: { projectId: string }) {
             <VideoPlayer
               src={src}
               remote={!src.startsWith('blob:')}
+              apiRef={apiRef}
+              onDuration={setDuration}
+              below={
+                <TagTimeline
+                  tags={tags}
+                  categoryOrder={categoryOrder}
+                  duration={duration}
+                  apiRef={apiRef}
+                  selectedId={activeTagId}
+                  onSelect={selectTag}
+                />
+              }
               onSourceError={() => {
                 // Abgelaufener Link: einmal neu holen, danach Fehler anzeigen
                 if (!src.startsWith('blob:') && linkRetries.current++ < 1) fetchLink()
@@ -212,19 +358,23 @@ export function AnalyseView({ projectId }: { projectId: string }) {
         </section>
 
         <aside className="analyse-side">
-          <section className="side-card soon-card">
-            <div className="side-head">
-              <h2>Tagging-Board</h2>
-              <span className="pill">Meilenstein 2</span>
-            </div>
-            <p className="muted">Hier taggst du bald Aktionen per Klick oder Tastenkürzel, z. B. Spielaufbau, Pressing, Ecke, und ordnest Spieler zu.</p>
-            <div className="ghost-tags" aria-hidden="true">
-              {['Spielaufbau', 'Konter', 'Pressing', 'Balleroberung', 'Ecke', 'Freistoß'].map((t) => (
-                <span key={t}>{t}</span>
-              ))}
-            </div>
-          </section>
-          <NotesCard project={project} onSaved={setProject} />
+          <TaggingPanel
+            boards={boards}
+            board={board}
+            onBoardChange={(id) => update((p) => ({ ...p, boardId: id }), true)}
+            players={players}
+            tags={tags}
+            activeTag={activeTag}
+            onTag={onTag}
+            onTogglePlayer={togglePlayer}
+            onSelectTag={selectTag}
+            onDeleteTag={deleteTag}
+            onCloseAssign={() => {
+              clearTimeout(assignTimer.current)
+              setActiveTagId(null)
+            }}
+          />
+          <NotesCard notes={project.notes} onChange={(notes) => update((p) => ({ ...p, notes }))} />
         </aside>
       </div>
 
@@ -234,7 +384,8 @@ export function AnalyseView({ projectId }: { projectId: string }) {
           onClose={() => setEditing(false)}
           onSaved={(p) => {
             setEditing(false)
-            setProject(p)
+            // Dialog hat gespeichert; aktuelle Tags behalten
+            update((cur) => ({ ...p, tags: cur.tags, boardId: cur.boardId, notes: cur.notes }), true)
           }}
         />
       )}
@@ -242,37 +393,13 @@ export function AnalyseView({ projectId }: { projectId: string }) {
   )
 }
 
-function NotesCard({ project, onSaved }: { project: Project; onSaved: (p: Project) => void }) {
-  const [notes, setNotes] = useState(project.notes)
-  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const latest = useRef(project)
-  latest.current = project
-
-  useEffect(() => {
-    if (notes === latest.current.notes) return
-    setState('saving')
-    const t = setTimeout(() => {
-      saveProject({ ...latest.current, notes })
-        .then((p) => {
-          onSaved(p)
-          setState('saved')
-        })
-        .catch(() => setState('error'))
-    }, 1000)
-    return () => clearTimeout(t)
-  }, [notes, onSaved])
-
+function NotesCard({ notes, onChange }: { notes: string; onChange: (n: string) => void }) {
   return (
     <section className="side-card">
       <div className="side-head">
         <h2>Notizen</h2>
-        <span className={'save-state ' + state} role="status">
-          {state === 'saving' && 'Speichere …'}
-          {state === 'saved' && 'Gespeichert'}
-          {state === 'error' && 'Nicht gespeichert'}
-        </span>
       </div>
-      <textarea className="notes-input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Beobachtungen zum Spiel …" rows={8} aria-label="Notizen zum Spiel" />
+      <textarea className="notes-input" value={notes} onChange={(e) => onChange(e.target.value)} placeholder="Beobachtungen zum Spiel …" rows={6} aria-label="Notizen zum Spiel" />
     </section>
   )
 }

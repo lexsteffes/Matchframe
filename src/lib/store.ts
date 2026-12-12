@@ -45,8 +45,32 @@ export interface Project {
   score?: { home: number; away: number }
   notes: string
   video?: ProjectVideo
+  /** verwendetes Tagging-Board */
+  boardId?: string
+  /** getaggte Szenen */
+  tags?: Tag[]
   createdAt: string
   updatedAt: string
+}
+
+/**
+ * Eine getaggte Szene. Name, Kategorie und Farbe werden mitgespeichert,
+ * damit die Szene auch dann stimmt, wenn das Board später geändert wird.
+ */
+export interface Tag {
+  id: string
+  actionId: string
+  name: string
+  category: string
+  color: string
+  /** Zeitpunkt des Klicks (s) */
+  time: number
+  /** Szenenbeginn / -ende (s) */
+  start: number
+  end: number
+  /** Spieler-IDs aus dem Kader */
+  players: string[]
+  createdAt: string
 }
 
 export function newId(): string {

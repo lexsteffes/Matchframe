@@ -8,6 +8,7 @@ import { KaderView } from './views/KaderView'
 import { Placeholder } from './views/Placeholder'
 import { ProjectsView } from './views/ProjectsView'
 import { StorageView } from './views/StorageView'
+import { BoardsView } from './views/BoardsView'
 import TechTest from './views/TechTest'
 
 export default function App() {
@@ -53,6 +54,7 @@ export default function App() {
         {route.name === 'kader' && <KaderView />}
         {route.name === 'technik' && <TechTest />}
         {route.name === 'speicher' && <StorageView />}
+        {route.name === 'boards' && <BoardsView />}
         {route.name === 'bald' && <Placeholder what={route.what} />}
       </main>
     </div>
