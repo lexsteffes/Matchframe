@@ -82,6 +82,51 @@ export async function startLogin() {
 }
 
 /**
+ * Anmeldung per Code (ohne Weiterleitung) – für die Dock-App, falls Safari
+ * den Dropbox-Login im normalen Browserfenster öffnet.
+ * Schritt 1: Dropbox-Seite öffnen; dort wird nach dem Erlauben ein Code angezeigt.
+ */
+export async function startCodeLogin() {
+  const appKey = getAppKey()
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(48)))
+  const challenge = base64Url(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))),
+  )
+  localStorage.setItem(VERIFIER_STORAGE, verifier)
+  const params = new URLSearchParams({
+    client_id: appKey,
+    response_type: 'code',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    token_access_type: 'offline',
+  })
+  window.open('https://www.dropbox.com/oauth2/authorize?' + params.toString(), '_blank')
+}
+
+/** Schritt 2: den angezeigten Code eintauschen. */
+export async function completeCodeLogin(code: string) {
+  const verifier = localStorage.getItem(VERIFIER_STORAGE)
+  if (!verifier) throw new Error('Bitte zuerst „Dropbox-Seite öffnen“ klicken.')
+  const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
+    method: 'POST',
+    body: new URLSearchParams({
+      code: code.trim(),
+      grant_type: 'authorization_code',
+      code_verifier: verifier,
+      client_id: getAppKey(),
+    }),
+  })
+  if (!res.ok) throw new Error('Der Code ist ungültig oder abgelaufen. Bitte erneut versuchen.')
+  localStorage.removeItem(VERIFIER_STORAGE)
+  const data = await res.json()
+  writeToken({
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresAt: Date.now() + (data.expires_in - 60) * 1000,
+  })
+}
+
+/**
  * Nach der Rückkehr von Dropbox: Code gegen Token tauschen.
  * Gibt true zurück, wenn ein Login abgeschlossen wurde.
  */

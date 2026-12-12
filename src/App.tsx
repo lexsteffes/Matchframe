@@ -36,7 +36,7 @@ export default function App() {
   }, [])
 
   if (finishingLogin) return <div className="center-screen muted">Verbinde mit Dropbox …</div>
-  if (!connected) return <ConnectView error={loginError} />
+  if (!connected) return <ConnectView error={loginError} onConnected={() => window.location.reload()} />
 
   const disconnect = () => {
     dbx.disconnect()
