@@ -323,3 +323,5 @@ fieldset.field legend { padding: 0; margin-bottom: 6px; }
 .storage-row { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .storage-row:last-child { border-bottom: 0; }
 .foot-links { flex-wrap: wrap; gap: 6px 12px; }
+.banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px; background: #13202a; border: 1px solid #1f3a4f; color: #cfe3f3; font-size: 13px; line-height: 1.5; }
+.banner svg { color: #60a5fa; flex: none; }

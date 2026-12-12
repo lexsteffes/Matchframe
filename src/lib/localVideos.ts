@@ -96,6 +96,30 @@ export async function importLocalVideo(file: File, onProgress?: (fraction: numbe
   const ext = file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.mp4'
   const video: LocalVideo = { id: crypto.randomUUID() + ext.toLowerCase(), name: file.name, size: file.size, importedAt: new Date().toISOString() }
 
+  await runWorker({ file, fileName: video.id }, video.id, onProgress)
+  writeIndex([...readIndex().filter((v) => v.id !== video.id), video])
+  return video
+}
+
+/** Holt ein Video aus Dropbox (Download-Link) zurück in den lokalen Speicher. */
+export async function importLocalVideoFromUrl(
+  url: string,
+  name: string,
+  size: number,
+  onProgress?: (fraction: number) => void,
+): Promise<LocalVideo> {
+  if (!localVideosSupported()) throw new Error('Dieser Browser unterstützt keinen lokalen Videospeicher.')
+  const existing = findLocalVideo(name, size)
+  if (existing && (await getLocalVideoFile(existing.id))) return existing
+  await requestPersistentStorage()
+  const ext = name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.mp4'
+  const video: LocalVideo = { id: crypto.randomUUID() + ext.toLowerCase(), name, size, importedAt: new Date().toISOString() }
+  await runWorker({ url, size, fileName: video.id }, video.id, onProgress)
+  writeIndex([...readIndex().filter((v) => v.id !== video.id), video])
+  return video
+}
+
+async function runWorker(message: { file?: File; url?: string; size?: number; fileName: string }, id: string, onProgress?: (f: number) => void) {
   const worker = new Worker(new URL('./opfsWorker.ts', import.meta.url), { type: 'module' })
   try {
     await new Promise<void>((resolve, reject) => {
@@ -105,17 +129,14 @@ export async function importLocalVideo(file: File, onProgress?: (fraction: numbe
         else if (e.data.type === 'error') reject(new Error(e.data.message))
       }
       worker.onerror = (e) => reject(new Error(e.message || 'Kopieren fehlgeschlagen.'))
-      worker.postMessage({ file, fileName: video.id })
+      worker.postMessage(message)
     })
   } catch (e) {
-    await deleteLocalVideo(video.id).catch(() => {})
+    await deleteLocalVideo(id).catch(() => {})
     throw e
   } finally {
     worker.terminate()
   }
-
-  writeIndex([...readIndex().filter((v) => v.id !== video.id), video])
-  return video
 }
 
 export async function deleteLocalVideo(id: string): Promise<void> {

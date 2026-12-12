@@ -3,8 +3,8 @@ import { Icon } from '../components/Icon'
 import { VideoPlayer } from '../components/VideoPlayer'
 import * as dbx from '../lib/dropbox'
 import { fmtDate } from '../lib/format'
-import { getLocalVideoFile, importLocalVideo } from '../lib/localVideos'
-import { loadProject, saveProject, type Project } from '../lib/store'
+import { getLocalVideoFile, importLocalVideo, importLocalVideoFromUrl } from '../lib/localVideos'
+import { findDropboxCopy, loadProject, saveProject, type Project } from '../lib/store'
 import { ProjectDialog } from './ProjectDialog'
 
 export function AnalyseView({ projectId }: { projectId: string }) {
@@ -25,15 +25,46 @@ export function AnalyseView({ projectId }: { projectId: string }) {
   const isLocal = video?.source === 'local'
   const videoRef = video ? (isLocal ? 'local:' + video.localId : 'dropbox:' + video.path) : null
   const [missingLocal, setMissingLocal] = useState(false)
+  /** Lokale Kopie fehlt, Video läuft aus dem Dropbox-Backup */
+  const [fallback, setFallback] = useState<{ path: string; link: string } | null>(null)
+  const projectRef = useRef(project)
+  projectRef.current = project
+
+  /** Dropbox-Pfad des Originals merken (z. B. nachdem die Dropbox-App es im Hintergrund hochgeladen hat). */
+  const rememberBackup = useCallback(async (path: string) => {
+    const p = projectRef.current
+    if (!p?.video || p.video.path === path) return
+    setProject(await saveProject({ ...p, video: { ...p.video, path } }))
+  }, [])
 
   const fetchLink = useCallback(async () => {
-    if (!videoRef) return
+    const v = projectRef.current?.video
+    if (!videoRef || !v) return
     setVideoError(null)
     setMissingLocal(false)
+    setFallback(null)
     if (videoRef.startsWith('local:')) {
       const file = await getLocalVideoFile(videoRef.slice(6))
-      if (file) setSrc(URL.createObjectURL(file))
-      else setMissingLocal(true)
+      if (file) {
+        setSrc(URL.createObjectURL(file))
+        // im Hintergrund prüfen, ob das Original auch in Dropbox liegt
+        if (!v.path) findDropboxCopy(v.name, v.size).then((c) => c && rememberBackup(c.path_display)).catch(() => {})
+        return
+      }
+      // lokale Kopie fehlt → Backup in Dropbox suchen
+      try {
+        const copy = v.path ? { path_display: v.path } : await findDropboxCopy(v.name, v.size)
+        if (copy) {
+          const link = await dbx.temporaryLink(copy.path_display)
+          setFallback({ path: copy.path_display, link })
+          setSrc(link)
+          rememberBackup(copy.path_display)
+          return
+        }
+      } catch {
+        /* kein Backup erreichbar */
+      }
+      setMissingLocal(true)
       return
     }
     try {
@@ -42,7 +73,7 @@ export function AnalyseView({ projectId }: { projectId: string }) {
       const msg = (e as Error).message
       setVideoError(msg.includes('not_found') ? 'Das Video wurde in Dropbox nicht gefunden (verschoben oder gelöscht?).' : msg)
     }
-  }, [videoRef])
+  }, [videoRef, rememberBackup])
 
   useEffect(() => {
     linkRetries.current = 0
@@ -56,13 +87,18 @@ export function AnalyseView({ projectId }: { projectId: string }) {
   }, [src])
 
   const [readding, setReadding] = useState<number | null>(null)
-  async function readdLocal(file: File) {
-    if (!project) return
+  async function storeLocally(source: File | { link: string; path: string }) {
+    const p = projectRef.current
+    if (!p?.video) return
     setVideoError(null)
     setReadding(0)
     try {
-      const v = await importLocalVideo(file, setReadding)
-      setProject(await saveProject({ ...project, video: { source: 'local', localId: v.id, name: v.name, size: v.size } }))
+      const v =
+        source instanceof File
+          ? await importLocalVideo(source, setReadding)
+          : await importLocalVideoFromUrl(source.link, p.video.name, p.video.size, setReadding)
+      const path = source instanceof File ? p.video.path : source.path
+      setProject(await saveProject({ ...p, video: { source: 'local', localId: v.id, name: v.name, size: v.size, path } }))
     } catch (e) {
       setVideoError((e as Error).message)
     } finally {
@@ -128,7 +164,8 @@ export function AnalyseView({ projectId }: { projectId: string }) {
               <p>
                 Das Video „{project.video.name}“ ist auf diesem Mac nicht (mehr) im Matchframe-Speicher.
                 <br />
-                Wähle die Originaldatei erneut aus – Tags und Notizen bleiben erhalten.
+                Wähle die Originaldatei erneut aus – Tags und Notizen bleiben erhalten. Tipp: Liegt das Original in Dropbox
+                (Apps/Matchframe), findet Matchframe es künftig automatisch.
               </p>
               {readding !== null ? (
                 <div className="bar" style={{ width: 240 }}>
@@ -137,19 +174,33 @@ export function AnalyseView({ projectId }: { projectId: string }) {
               ) : (
                 <label className="btn primary file-input">
                   Video vom Mac auswählen …
-                  <input type="file" accept="video/*" onChange={(e) => e.target.files?.[0] && readdLocal(e.target.files[0])} />
+                  <input type="file" accept="video/*" onChange={(e) => e.target.files?.[0] && storeLocally(e.target.files[0])} />
                 </label>
               )}
             </div>
           )}
           {project.video && !videoError && !missingLocal && !src && <div className="video-empty muted">Lade Video …</div>}
+          {fallback && (
+            <div className="banner">
+              <Icon name="dropbox" size={18} />
+              <span className="grow">
+                Die lokale Kopie fehlt – das Video läuft gerade aus deinem Dropbox-Backup.
+                {readding !== null && ` Speichere lokal … ${Math.round(readding * 100)} %`}
+              </span>
+              {readding === null && (
+                <button className="btn primary small" onClick={() => storeLocally(fallback)}>
+                  Wieder lokal speichern
+                </button>
+              )}
+            </div>
+          )}
           {src && (
             <VideoPlayer
               src={src}
-              remote={!isLocal}
+              remote={!src.startsWith('blob:')}
               onSourceError={() => {
                 // Abgelaufener Link: einmal neu holen, danach Fehler anzeigen
-                if (!isLocal && linkRetries.current++ < 1) fetchLink()
+                if (!src.startsWith('blob:') && linkRetries.current++ < 1) fetchLink()
                 else setVideoError('Das Video kann nicht abgespielt werden (Format oder Verbindung).')
               }}
             />

@@ -9,14 +9,18 @@ interface SyncHandle {
 }
 
 interface ImportRequest {
-  file: File
+  /** Quelle: Datei vom Mac … */
+  file?: File
+  /** … oder Download-Link (Dropbox) */
+  url?: string
+  size?: number
   fileName: string
 }
 
 const CHUNK = 16 * 1024 * 1024
 
 self.onmessage = async (e: MessageEvent<ImportRequest>) => {
-  const { file, fileName } = e.data
+  const { file, url, size, fileName } = e.data
   let handle: SyncHandle | null = null
   try {
     const root = await navigator.storage.getDirectory()
@@ -25,11 +29,25 @@ self.onmessage = async (e: MessageEvent<ImportRequest>) => {
     handle = await (fh as unknown as { createSyncAccessHandle(): Promise<SyncHandle> }).createSyncAccessHandle()
     handle.truncate(0)
     let offset = 0
-    while (offset < file.size) {
-      const buf = await file.slice(offset, offset + CHUNK).arrayBuffer()
-      handle.write(buf, { at: offset })
-      offset += buf.byteLength
-      self.postMessage({ type: 'progress', value: offset / file.size })
+    if (file) {
+      while (offset < file.size) {
+        const buf = await file.slice(offset, offset + CHUNK).arrayBuffer()
+        handle.write(buf, { at: offset })
+        offset += buf.byteLength
+        self.postMessage({ type: 'progress', value: offset / file.size })
+      }
+    } else if (url) {
+      const res = await fetch(url)
+      if (!res.ok || !res.body) throw new Error('Download aus Dropbox fehlgeschlagen: HTTP ' + res.status)
+      const total = size || Number(res.headers.get('content-length')) || 0
+      const reader = res.body.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        handle.write(value, { at: offset })
+        offset += value.byteLength
+        if (total) self.postMessage({ type: 'progress', value: offset / total })
+      }
     }
     handle.flush()
     handle.close()

@@ -24,7 +24,7 @@ export interface Squad {
 export interface ProjectVideo {
   /** 'local' = im lokalen Matchframe-Speicher auf dem Mac, sonst Dropbox */
   source?: 'dropbox' | 'local'
-  /** Dropbox-Pfad (bei source 'dropbox') */
+  /** Dropbox-Pfad (bei source 'dropbox'; bei 'local' das Backup des Originals in Dropbox, falls vorhanden) */
   path?: string
   /** ID im lokalen Speicher (bei source 'local') */
   localId?: string
@@ -121,6 +121,12 @@ export async function saveProject(p: Project): Promise<Project> {
 /** Löscht nur das Projekt (Tags, Notizen …), nie das Video. */
 export async function deleteProject(id: string): Promise<void> {
   await dbx.deletePath(`/projekte/${id}`)
+}
+
+/** Sucht in Dropbox ein Video mit gleichem Namen und gleicher Größe (Backup des Originals). */
+export async function findDropboxCopy(name: string, size: number): Promise<dbx.DropboxEntry | undefined> {
+  const vids = await listVideos()
+  return vids.find((v) => v.name === name && v.size === size) ?? vids.find((v) => v.name.toLowerCase() === name.toLowerCase() && v.size === size)
 }
 
 export async function listVideos(): Promise<dbx.DropboxEntry[]> {
