@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { VideoPlayer, type PlayerApi } from '../components/VideoPlayer'
+import { fastExportClip, fastExportSupported } from '../lib/fastExporter'
 import { fmtDate, fmtTime } from '../lib/format'
 import { deletePlaylist, listPlaylists, newPlaylist, savePlaylist, type Playlist, type PlaylistItem } from '../lib/playlists'
-import { listProjects, loadSquad, newId, type Player, type Project, type Tag } from '../lib/store'
-import { forgetVideo, resolveVideo, type VideoSource } from '../lib/videoSource'
+import { listProjects, loadSquad, newId, saveProject, type Player, type Project, type Tag } from '../lib/store'
+import { forgetVideo, resolveExportSource, resolveVideo, type VideoSource } from '../lib/videoSource'
 
 /** Eine abspielbare Szene: getaggte Szene eines Spiels, ggf. aus einer Playlist. */
 interface Clip {
@@ -46,6 +47,8 @@ export function ScenesView({ projectId }: { projectId?: string }) {
   useEffect(() => sessionStorage.setItem(FILTER_KEY, JSON.stringify(filters)), [filters])
 
   const [tab, setTab] = useState<'szenen' | 'playlists'>('szenen')
+  const [groupBy, setGroupBy] = useState<'aktion' | 'spiel'>(() => (localStorage.getItem('mf.sceneGroup') === 'spiel' ? 'spiel' : 'aktion'))
+  useEffect(() => localStorage.setItem('mf.sceneGroup', groupBy), [groupBy])
   const [openListId, setOpenListId] = useState<string | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [notice, setNotice] = useState<string | null>(null)
@@ -105,23 +108,83 @@ export function ScenesView({ projectId }: { projectId?: string }) {
 
   const playerName = useCallback((id: string) => players.find((p) => p.id === id)?.name ?? '?', [players])
 
+  // ---------- Szenen bearbeiten (Länge) – gespeichert wird gebündelt pro Spiel ----------
+  const projectsRef = useRef(projects)
+  useEffect(() => {
+    projectsRef.current = projects
+  })
+  const projectTimers = useRef(new Map<string, number>())
+  const flushProject = useCallback((id: string) => {
+    projectTimers.current.delete(id)
+    const p = projectsRef.current?.find((x) => x.id === id)
+    if (p) saveProject(p).catch(() => setNotice('Änderung konnte nicht gespeichert werden.'))
+  }, [])
+  const updateTag = useCallback(
+    (projectId: string, tagId: string, patch: Partial<Tag>) => {
+      setProjects((ps) =>
+        ps ? ps.map((p) => (p.id !== projectId ? p : { ...p, tags: p.tags?.map((t) => (t.id === tagId ? { ...t, ...patch } : t)) })) : ps,
+      )
+      clearTimeout(projectTimers.current.get(projectId))
+      projectTimers.current.set(projectId, window.setTimeout(() => flushProject(projectId), 800))
+    },
+    [flushProject],
+  )
+  useEffect(() => {
+    const timers = projectTimers.current
+    const flushAll = () => {
+      for (const [id, t] of timers) {
+        clearTimeout(t)
+        flushProject(id)
+      }
+    }
+    window.addEventListener('beforeunload', flushAll)
+    return () => {
+      window.removeEventListener('beforeunload', flushAll)
+      flushAll()
+    }
+  }, [flushProject])
+
+  /** Länge einer Szene ändern (gilt überall, auch in Playlists). */
+  const setBounds = useCallback(
+    (c: Clip, start: number, end: number) => {
+      start = Math.max(0, Math.round(start * 10) / 10)
+      end = Math.round(end * 10) / 10
+      if (end - start < 1) return
+      updateTag(c.project.id, c.tag.id, { start, end })
+    },
+    [updateTag],
+  )
+
   const toggleIn = (key: keyof Filters, value: string) =>
     setFilters((f) => ({ ...f, [key]: f[key].includes(value) ? f[key].filter((x) => x !== value) : [...f[key], value] }))
   const activeFilterCount = filters.games.length + filters.actions.length + filters.players.length
 
   // ---------- Wiedergabe ----------
-  const [queue, setQueue] = useState<Clip[]>([])
+  const [queue, setQueue] = useState<{ key: string; itemId?: string }[]>([])
   const [qi, setQi] = useState<number | null>(null)
+  const [playNonce, setPlayNonce] = useState(0)
   const [autoNext, setAutoNext] = useState(true)
   const [src, setSrc] = useState<(VideoSource & { projectId: string }) | null>(null)
   const [videoError, setVideoError] = useState<string | null>(null)
   const apiRef = useRef<PlayerApi | null>(null)
   const pendingStart = useRef<number | null>(null)
-  const current = qi !== null ? queue[qi] : null
+  // Anpassungen einzelner Playlist-Einträge (Clip-Editor, M4)
+  const itemOverrides = useMemo(() => {
+    const m = new Map<string, PlaylistItem>()
+    for (const pl of playlists) for (const it of pl.items) if (it.start !== undefined || it.end !== undefined) m.set(it.id, it)
+    return m
+  }, [playlists])
+  const entry = qi !== null ? queue[qi] : undefined
+  const baseClip = entry ? clipByKey.get(entry.key) : undefined
+  const override = entry?.itemId ? itemOverrides.get(entry.itemId) : undefined
+  const current: Clip | null = baseClip
+    ? { ...baseClip, start: override?.start ?? baseClip.start, end: override?.end ?? baseClip.end, itemId: entry?.itemId }
+    : null
 
   const playQueue = useCallback((clips: Clip[], index: number) => {
-    setQueue(clips)
+    setQueue(clips.map((c) => ({ key: c.key, itemId: c.itemId })))
     setQi(index)
+    setPlayNonce((n) => n + 1)
   }, [])
 
   // Szene laden: gleiches Spiel → nur springen, anderes Spiel → Video wechseln
@@ -140,7 +203,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
       .then((s) => token === loadToken.current && setSrc({ ...s, projectId: current.project.id }))
       .catch((e) => token === loadToken.current && setVideoError((e as Error).message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.key, current?.itemId, qi])
+  }, [current?.key, current?.itemId, qi, playNonce])
 
   const onDuration = useCallback(() => {
     const api = apiRef.current
@@ -179,6 +242,61 @@ export function ScenesView({ projectId }: { projectId?: string }) {
     if (!current || !apiRef.current) return
     apiRef.current.seek(current.start)
     apiRef.current.play()
+  }
+
+  // I / O: Anfang / Ende der laufenden Szene auf die aktuelle Position setzen
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.closest('input, textarea, select, [contenteditable="true"], dialog')) return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const c = latest.current.current
+      const api = apiRef.current
+      if (!c || !api) return
+      const k = e.key.toLowerCase()
+      if (k === 'i') setBounds(c, api.getTime(), c.end)
+      else if (k === 'o') {
+        api.pause()
+        setBounds(c, c.start, api.getTime())
+      } else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setBounds])
+
+  // ---------- Herunterladen ----------
+  const [download, setDownload] = useState<DownloadJob | null>(null)
+  const cancelDownload = useRef(false)
+  const startDownload = async (clips: Clip[]) => {
+    if (!fastExportSupported()) {
+      setNotice('Dieser Browser kann keine Videos erzeugen (WebCodecs fehlt).')
+      return
+    }
+    cancelDownload.current = false
+    const items: DownloadItem[] = clips.map((c) => ({ key: c.key + (c.itemId ?? ''), label: `${c.tag.name} · ${matchName(c.project)} · ${fmtTime(c.start)}`, status: 'wait', progress: 0 }))
+    setDownload({ items, running: true })
+    const patch = (i: number, p: Partial<DownloadItem>) =>
+      setDownload((d) => (d ? { ...d, items: d.items.map((it, j) => (j === i ? { ...it, ...p } : it)) } : d))
+    const used = new Map<string, number>()
+    for (let i = 0; i < clips.length; i++) {
+      if (cancelDownload.current) break
+      const c = clips[i]
+      patch(i, { status: 'run' })
+      try {
+        const source = await resolveExportSource(c.project)
+        const r = await fastExportClip({ source, start: c.start, end: c.end, shapes: [], maxHeight: 1080, onProgress: (f) => patch(i, { progress: f }) })
+        let name = clipFileName(c)
+        const n = (used.get(name) ?? 0) + 1
+        used.set(name, n)
+        if (n > 1) name = name.replace(/\.mp4$/, ` (${n}).mp4`)
+        saveBlob(r.blob, name)
+        patch(i, { status: 'done', progress: 1 })
+      } catch (e) {
+        patch(i, { status: 'error', error: (e as Error).message })
+      }
+    }
+    setDownload((d) => (d ? { ...d, running: false } : d))
   }
 
   // ---------- Auswahl & Playlists ----------
@@ -297,12 +415,26 @@ export function ScenesView({ projectId }: { projectId?: string }) {
   const gameProjects = projects.filter((p) => (p.tags?.length ?? 0) > 0)
   const singleGame = filters.games.length === 1 ? projects.find((p) => p.id === filters.games[0]) : null
 
-  // gefilterte Szenen nach Spiel gruppieren
-  const groups: { project: Project; clips: Clip[] }[] = []
-  for (const c of filtered) {
-    const last = groups[groups.length - 1]
-    if (last?.project.id === c.project.id) last.clips.push(c)
-    else groups.push({ project: c.project, clips: [c] })
+  // gefilterte Szenen gruppieren: nach Aktion (Überschrift z. B. „Torchance“) oder nach Spiel
+  const multiGame = new Set(filtered.map((c) => c.project.id)).size > 1
+  const groups: SceneGroup[] = []
+  if (groupBy === 'spiel') {
+    for (const c of filtered) {
+      const last = groups[groups.length - 1]
+      if (last?.id === c.project.id) last.clips.push(c)
+      else groups.push({ id: c.project.id, title: matchName(c.project), sub: fmtDate(c.project.date), clips: [c] })
+    }
+  } else {
+    const byAction = new Map<string, Clip[]>()
+    for (const c of filtered) {
+      const k = actionKey(c.tag)
+      byAction.set(k, [...(byAction.get(k) ?? []), c])
+    }
+    for (const g of actionGroups)
+      for (const [k, a] of g.actions) {
+        const clips = byAction.get(k)
+        if (clips) groups.push({ id: k, title: a.name, color: a.color, sub: g.category, clips })
+      }
   }
 
   return (
@@ -425,7 +557,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
               remote={src.remote}
               apiRef={apiRef}
               onDuration={onDuration}
-              below={current && <SceneBar clip={current} apiRef={apiRef} />}
+              below={current && <TrimBar clip={current} apiRef={apiRef} onChange={(a, b) => setBounds(current, a, b)} />}
               onSourceError={() => {
                 if (current) forgetVideo(current.project)
                 setVideoError('Das Video kann nicht abgespielt werden. Bitte Szene erneut anklicken.')
@@ -455,10 +587,18 @@ export function ScenesView({ projectId }: { projectId?: string }) {
             <>
               <div className="list-tools">
                 <label className="fopt compact">
-                  <input type="checkbox" checked={allFilteredSelected} onChange={toggleAll} disabled={filtered.length === 0} /> Alle auswählen
+                  <input type="checkbox" checked={allFilteredSelected} onChange={toggleAll} disabled={filtered.length === 0} /> Alle
                 </label>
-                <button className="btn primary small push" disabled={filtered.length === 0} onClick={() => playQueue(filtered, 0)}>
-                  <Icon name="play" size={14} /> Alle abspielen
+                <div className="seg" role="group" aria-label="Ordnen nach">
+                  <button className={groupBy === 'aktion' ? 'on' : ''} onClick={() => setGroupBy('aktion')}>
+                    Nach Aktion
+                  </button>
+                  <button className={groupBy === 'spiel' ? 'on' : ''} onClick={() => setGroupBy('spiel')}>
+                    Nach Spiel
+                  </button>
+                </div>
+                <button className="btn primary small push" disabled={filtered.length === 0} onClick={() => playQueue(groups.flatMap((g) => g.clips), 0)}>
+                  <Icon name="play" size={14} /> Alle
                 </button>
               </div>
               <div className="scene-scroll">
@@ -466,32 +606,66 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                   <p className="muted pad">Noch keine Szenen. Öffne ein Spiel unter „Projekte“ und tagge im Tagging-Modus.</p>
                 )}
                 {allClips.length > 0 && filtered.length === 0 && <p className="muted pad">Keine Szene passt zu den Filtern.</p>}
-                {groups.map((g) => (
-                  <div key={g.project.id} className="scene-group">
-                    <div className="scene-group-head">
-                      <span className="ellipsis">{matchName(g.project)}</span>
-                      <span className="muted small">{fmtDate(g.project.date)}</span>
+                {groups.map((g) => {
+                  const nSel = g.clips.filter((c) => selected.has(c.key)).length
+                  const all = nSel === g.clips.length
+                  const order = groups.flatMap((x) => x.clips)
+                  return (
+                    <div key={g.id} className="scene-group">
+                      <div className="scene-group-head">
+                        <input
+                          type="checkbox"
+                          checked={all}
+                          ref={(el) => {
+                            if (el) el.indeterminate = nSel > 0 && !all
+                          }}
+                          onChange={() =>
+                            setSelected((s) => {
+                              const n = new Set(s)
+                              g.clips.forEach((c) => (all ? n.delete(c.key) : n.add(c.key)))
+                              return n
+                            })
+                          }
+                          aria-label={`Alle Szenen „${g.title}“ auswählen`}
+                        />
+                        {g.color && <span className="sw" style={{ background: g.color }} />}
+                        <span className="grow ellipsis">
+                          {g.title} <span className="muted count">{g.clips.length}</span>
+                        </span>
+                        <span className="muted small nowrap">{g.sub}</span>
+                        <button
+                          className="icon-btn small-btn"
+                          title={`Alle „${g.title}“-Szenen abspielen`}
+                          aria-label={`Alle „${g.title}“-Szenen abspielen`}
+                          onClick={() => {
+                            const clips = g.clips
+                            playQueue(clips, 0)
+                          }}
+                        >
+                          <Icon name="play" size={13} />
+                        </button>
+                      </div>
+                      <ul className="lib-list">
+                        {g.clips.map((c) => (
+                          <li key={c.key} className={(current?.key === c.key && !current.itemId ? 'playing ' : '') + (selected.has(c.key) ? 'checked' : '')}>
+                            <input type="checkbox" checked={selected.has(c.key)} onChange={() => toggleSelected(c.key)} aria-label={`${c.tag.name} auswählen`} />
+                            <button className="lib-scene" onClick={() => playQueue(order, order.indexOf(c))}>
+                              {groupBy === 'spiel' && <span className="sw" style={{ background: c.tag.color }} />}
+                              <span className="scene-main">
+                                <span className="scene-name">{groupBy === 'spiel' ? c.tag.name : multiGame ? matchName(c.project) : `${g.title} ${g.clips.indexOf(c) + 1}`}</span>
+                                {c.tag.players.length > 0 && <span className="muted small ellipsis">{c.tag.players.map(playerName).join(', ')}</span>}
+                              </span>
+                              <span className="scene-time">
+                                {fmtTime(c.start)}
+                                <span className="muted small"> · {Math.round(c.end - c.start)} s</span>
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <ul className="lib-list">
-                      {g.clips.map((c) => (
-                        <li key={c.key} className={(current?.key === c.key && !current.itemId ? 'playing ' : '') + (selected.has(c.key) ? 'checked' : '')}>
-                          <input type="checkbox" checked={selected.has(c.key)} onChange={() => toggleSelected(c.key)} aria-label={`${c.tag.name} auswählen`} />
-                          <button className="lib-scene" onClick={() => playQueue(filtered, filtered.indexOf(c))}>
-                            <span className="sw" style={{ background: c.tag.color }} />
-                            <span className="scene-main">
-                              <span className="scene-name">{c.tag.name}</span>
-                              {c.tag.players.length > 0 && <span className="muted small ellipsis">{c.tag.players.map(playerName).join(', ')}</span>}
-                            </span>
-                            <span className="scene-time">
-                              {fmtTime(c.start)}
-                              <span className="muted small"> · {Math.round(c.end - c.start)} s</span>
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
               {selected.size > 0 && (
                 <AddBar
@@ -500,6 +674,12 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                   onAdd={addSelectionTo}
                   onNew={() => setAskName({ forSelection: true })}
                   onClear={() => setSelected(new Set())}
+                  onDownload={() => {
+                    const order = groups.flatMap((g) => g.clips)
+                    const picked = order.filter((c) => selected.has(c.key))
+                    for (const k of selected) if (!picked.some((c) => c.key === k) && clipByKey.has(k)) picked.push(clipByKey.get(k)!)
+                    startDownload(picked)
+                  }}
                 />
               )}
             </>
@@ -557,6 +737,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                 const target = clips[index]
                 playQueue(playable, target ? playable.indexOf(target) : 0)
               }}
+              onDownload={() => startDownload(listClips(openList).filter((c): c is Clip => !!c))}
               onDelete={() => {
                 deletePlaylist(openList.id).catch(() => setNotice('Playlist konnte nicht gelöscht werden.'))
                 clearTimeout(saveTimers.current.get(openList.id))
@@ -575,6 +756,17 @@ export function ScenesView({ projectId }: { projectId?: string }) {
         </div>
       )}
 
+      {download && (
+        <DownloadDialog
+          job={download}
+          onCancel={() => (cancelDownload.current = true)}
+          onClose={() => {
+            cancelDownload.current = true
+            setDownload(null)
+          }}
+        />
+      )}
+
       {askName && (
         <NameDialog
           title="Neue Playlist"
@@ -590,37 +782,189 @@ export function ScenesView({ projectId }: { projectId?: string }) {
   )
 }
 
-/** Fortschritt innerhalb der aktuellen Szene (unter der Steuerleiste). */
-function SceneBar({ clip, apiRef }: { clip: Clip; apiRef: React.RefObject<PlayerApi | null> }) {
-  const fill = useRef<HTMLDivElement>(null)
-  const label = useRef<HTMLSpanElement>(null)
+/**
+ * Szenenlänge unter dem Video: Ausschnitt um die Szene mit ziehbarem Anfang/Ende,
+ * Feinjustierung ±1 s und „auf aktuelle Position setzen“ (Tasten I / O).
+ */
+function TrimBar({ clip, apiRef, onChange }: { clip: Clip; apiRef: React.RefObject<PlayerApi | null>; onChange: (start: number, end: number) => void }) {
+  const track = useRef<HTMLDivElement>(null)
+  const head = useRef<HTMLDivElement>(null)
+  const dragging = useRef<null | 'start' | 'end'>(null)
+  const latestClip = useRef(clip)
+  useEffect(() => {
+    latestClip.current = clip
+  })
+  // Sichtfenster bleibt während des Ziehens stehen
+  const calcWin = (c: Clip): [number, number] => {
+    const d = apiRef.current?.getDuration() || c.end + 10
+    return [Math.max(0, c.start - 10), Math.min(d, c.end + 10)]
+  }
+  const [win, setWin] = useState<[number, number]>(() => calcWin(clip))
+  useEffect(() => {
+    if (!dragging.current) setWin(calcWin(clip))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clip.key, clip.start, clip.end])
+
+  const span = Math.max(1, win[1] - win[0])
+  const pct = (t: number) => `${((t - win[0]) / span) * 100}%`
+  const timeAt = (clientX: number) => {
+    const r = track.current!.getBoundingClientRect()
+    return win[0] + Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * span
+  }
+
   useEffect(() => {
     let raf = 0
     const tick = () => {
       const t = apiRef.current?.getTime() ?? 0
-      const f = Math.max(0, Math.min(1, (t - clip.start) / Math.max(0.1, clip.end - clip.start)))
-      if (fill.current) fill.current.style.width = `${f * 100}%`
-      if (label.current) label.current.textContent = `${fmtTime(Math.max(0, t - clip.start))} / ${fmtTime(clip.end - clip.start)}`
+      if (head.current) {
+        head.current.style.left = pct(t)
+        head.current.style.display = t >= win[0] && t <= win[1] ? '' : 'none'
+      }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [clip, apiRef])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [win, apiRef])
+
+  const nudge = (which: 'start' | 'end', d: number) => {
+    const c = latestClip.current
+    if (which === 'start') onChange(Math.min(c.start + d, c.end - 1), c.end)
+    else onChange(c.start, Math.max(c.end + d, c.start + 1))
+  }
+  const toNow = (which: 'start' | 'end') => {
+    const api = apiRef.current
+    if (!api) return
+    const c = latestClip.current
+    if (which === 'start') onChange(api.getTime(), c.end)
+    else {
+      api.pause()
+      onChange(c.start, api.getTime())
+    }
+  }
+
+  const handle = (which: 'start' | 'end') => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      e.stopPropagation()
+      e.currentTarget.setPointerCapture(e.pointerId)
+      dragging.current = which
+      apiRef.current?.pause()
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (dragging.current !== which) return
+      const t = timeAt(e.clientX)
+      const c = latestClip.current
+      if (which === 'start') onChange(Math.min(t, c.end - 1), c.end)
+      else onChange(c.start, Math.max(t, c.start + 1))
+      apiRef.current?.seek(t)
+    },
+    onPointerUp: () => {
+      dragging.current = null
+      setWin(calcWin(latestClip.current))
+    },
+  })
+
   return (
-    <div
-      className="scene-bar"
-      onClick={(e) => {
-        const r = e.currentTarget.querySelector('.scene-bar-track')!.getBoundingClientRect()
-        const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))
-        apiRef.current?.seek(clip.start + f * (clip.end - clip.start))
-      }}
-    >
-      <span className="small muted">Szene</span>
-      <div className="scene-bar-track">
-        <div ref={fill} style={{ background: clip.tag.color }} />
+    <div className="trim">
+      <div className="trim-side">
+        <span className="trim-label">Anfang</span>
+        <span className="trim-time">{fmtTime(clip.start, true)}</span>
+        <button className="tbtn" onClick={() => nudge('start', -1)} title="1 s früher beginnen" aria-label="Anfang 1 s früher">−1</button>
+        <button className="tbtn" onClick={() => nudge('start', 1)} title="1 s später beginnen" aria-label="Anfang 1 s später">+1</button>
+        <button className="tbtn key" onClick={() => toNow('start')} title="Anfang auf aktuelle Position setzen (Taste I)">I</button>
       </div>
-      <span ref={label} className="small muted nowrap" />
+      <div ref={track} className="trim-track" onPointerDown={(e) => apiRef.current?.seek(timeAt(e.clientX))}>
+        <div className="trim-sel" style={{ left: pct(clip.start), width: `${((clip.end - clip.start) / span) * 100}%`, background: clip.tag.color }} />
+        <div className="trim-handle" style={{ left: pct(clip.start), borderColor: clip.tag.color }} {...handle('start')} role="slider" aria-label="Anfang der Szene" aria-valuenow={clip.start} />
+        <div className="trim-handle" style={{ left: pct(clip.end), borderColor: clip.tag.color }} {...handle('end')} role="slider" aria-label="Ende der Szene" aria-valuenow={clip.end} />
+        <div ref={head} className="trim-head" />
+      </div>
+      <div className="trim-side">
+        <button className="tbtn key" onClick={() => toNow('end')} title="Ende auf aktuelle Position setzen (Taste O)">O</button>
+        <button className="tbtn" onClick={() => nudge('end', -1)} title="1 s früher enden" aria-label="Ende 1 s früher">−1</button>
+        <button className="tbtn" onClick={() => nudge('end', 1)} title="1 s später enden" aria-label="Ende 1 s später">+1</button>
+        <span className="trim-time">{fmtTime(clip.end, true)}</span>
+        <span className="trim-label">Ende</span>
+      </div>
+      <span className="trim-len">{(clip.end - clip.start).toFixed(1).replace('.', ',')} s</span>
     </div>
+  )
+}
+
+interface SceneGroup {
+  id: string
+  title: string
+  sub: string
+  color?: string
+  clips: Clip[]
+}
+
+interface DownloadItem {
+  key: string
+  label: string
+  status: 'wait' | 'run' | 'done' | 'error'
+  progress: number
+  error?: string
+}
+interface DownloadJob {
+  items: DownloadItem[]
+  running: boolean
+}
+
+function clipFileName(c: Clip): string {
+  const t = fmtTime(c.start).replace(/:/g, '-')
+  return `${c.project.date} ${c.project.home} - ${c.project.away} ${c.tag.name} ${t}.mp4`.replace(/[\\/:*?"<>|]/g, '-')
+}
+
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+function DownloadDialog({ job, onCancel, onClose }: { job: DownloadJob; onCancel: () => void; onClose: () => void }) {
+  const done = job.items.filter((i) => i.status === 'done').length
+  return (
+    <Modal title="Szenen herunterladen" onClose={onClose} width={520}>
+      <p className="hint">
+        Jede Szene wird als eigene MP4-Datei in deinen Downloads-Ordner gespeichert ({done} von {job.items.length} fertig). Fragt Safari, ob mehrere
+        Downloads erlaubt sind, bitte „Erlauben“ wählen.
+      </p>
+      <ul className="dl-list">
+        {job.items.map((it) => (
+          <li key={it.key} className={it.status}>
+            <span className="dl-icon">
+              {it.status === 'done' ? <Icon name="check" size={14} /> : it.status === 'error' ? '!' : it.status === 'run' ? <span className="mini-spin" /> : null}
+            </span>
+            <span className="grow">
+              <span className="ellipsis dl-label">{it.label}</span>
+              {it.status === 'run' && (
+                <span className="bar">
+                  <span style={{ width: `${it.progress * 100}%` }} />
+                </span>
+              )}
+              {it.error && <span className="err-text small">{it.error}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="form-actions">
+        {job.running ? (
+          <button className="btn ghost" onClick={onCancel}>
+            Nach dieser Szene abbrechen
+          </button>
+        ) : (
+          <button className="btn primary" onClick={onClose}>
+            Fertig
+          </button>
+        )}
+      </div>
+    </Modal>
   )
 }
 
@@ -656,12 +1000,14 @@ function AddBar({
   onAdd,
   onNew,
   onClear,
+  onDownload,
 }: {
   count: number
   playlists: Playlist[]
   onAdd: (p: Playlist) => void
   onNew: () => void
   onClear: () => void
+  onDownload: () => void
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -679,8 +1025,11 @@ function AddBar({
       <button className="link small" onClick={onClear}>
         Aufheben
       </button>
-      <button className="btn primary small push" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <Icon name="plus" size={14} /> Zur Playlist
+      <button className="btn ghost small push" onClick={onDownload} title="Ausgewählte Szenen als einzelne MP4-Dateien herunterladen">
+        <Icon name="export" size={14} /> Herunterladen
+      </button>
+      <button className="btn primary small" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <Icon name="plus" size={14} /> Playlist
       </button>
       {open && (
         <div className="fpop up">
@@ -709,6 +1058,7 @@ function PlaylistDetail({
   onItems,
   onPlay,
   onDelete,
+  onDownload,
 }: {
   playlist: Playlist
   clips: (Clip | null)[]
@@ -719,6 +1069,7 @@ function PlaylistDetail({
   onItems: (items: PlaylistItem[]) => void
   onPlay: (index: number) => void
   onDelete: () => void
+  onDownload: () => void
 }) {
   const [drag, setDrag] = useState<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
@@ -746,6 +1097,9 @@ function PlaylistDetail({
         </span>
         <button className="icon-btn push" onClick={() => setConfirm(true)} aria-label="Playlist löschen" title="Playlist löschen">
           <Icon name="trash" size={16} />
+        </button>
+        <button className="icon-btn" onClick={onDownload} disabled={!clips.some(Boolean)} aria-label="Alle Szenen herunterladen" title="Alle Szenen als einzelne MP4-Dateien herunterladen">
+          <Icon name="export" size={16} />
         </button>
         <button className="btn primary small" disabled={!clips.some(Boolean)} onClick={() => onPlay(0)}>
           <Icon name="play" size={14} /> Abspielen

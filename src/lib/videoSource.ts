@@ -44,3 +44,19 @@ export function forgetVideo(p: Project) {
   if (hit && !hit.src.remote) URL.revokeObjectURL(hit.src.url)
   cache.delete(key)
 }
+
+/** Quelle für den Export: lokale Datei direkt (schneller, ohne Objekt-URL), sonst Dropbox-Link. */
+export async function resolveExportSource(p: Project): Promise<string | File> {
+  const v = p.video
+  if (v?.source === 'local' && v.localId) {
+    const file = await getLocalVideoFile(v.localId)
+    if (file) return file
+  }
+  const src = await resolveVideo(p)
+  if (!src.remote) {
+    // Objekt-URL ohne Datei? (sollte nicht vorkommen) – über fetch in eine Datei wandeln
+    const blob = await (await fetch(src.url)).blob()
+    return new File([blob], v?.name ?? 'video', { type: blob.type })
+  }
+  return src.url
+}
