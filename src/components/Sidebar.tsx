@@ -5,7 +5,6 @@ const items: { href: string; label: string; icon: string; match: (r: Route) => b
   { href: '#/projekte', label: 'Projekte', icon: 'projects', match: (r) => r.name === 'projekte' || r.name === 'projekt' },
   { href: '#/boards', label: 'Tagging-Boards', icon: 'boards', match: (r) => r.name === 'boards' },
   { href: '#/szenen', label: 'Szenen', icon: 'scenes', match: (r) => r.name === 'szenen' },
-  { href: '#/export', label: 'Export (kommt bald)', icon: 'export', match: (r) => r.name === 'bald' && r.what === 'export', soon: 'M5' },
   { href: '#/kader', label: 'Kader', icon: 'squad', match: (r) => r.name === 'kader' },
 ]
 
