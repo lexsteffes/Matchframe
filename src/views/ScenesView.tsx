@@ -348,9 +348,17 @@ export function ScenesView({ projectId }: { projectId?: string }) {
   useEffect(() => {
     if (!drawMode) return
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !(e.target as HTMLElement).closest('input, textarea')) {
+      if ((e.target as HTMLElement).closest('input, textarea, select')) return
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         undo()
+        return
+      }
+      // Werkzeuge per Zifferntaste 1–8
+      const n = /^Digit([1-9])$/.exec(e.code)
+      if (n && !e.metaKey && !e.ctrlKey && !e.altKey && TOOLS[Number(n[1]) - 1]) {
+        e.preventDefault()
+        setTool(TOOLS[Number(n[1]) - 1].id)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -705,9 +713,10 @@ export function ScenesView({ projectId }: { projectId?: string }) {
         <section className="scenes-video" aria-label="Video">
           {drawMode && current ? (
             <div className="now-bar draw-bar">
-              {TOOLS.map((tl) => (
-                <button key={tl.id} className={'tool' + (tool === tl.id ? ' on' : '')} onClick={() => setTool(tl.id)} title={tl.title} aria-label={tl.title}>
+              {TOOLS.map((tl, i) => (
+                <button key={tl.id} className={'tool' + (tool === tl.id ? ' on' : '')} onClick={() => setTool(tl.id)} title={`${tl.title} – Taste ${i + 1}`} aria-label={tl.title}>
                   <Icon name={tl.icon} size={18} />
+                  <span className="tool-key">{i + 1}</span>
                 </button>
               ))}
               {tool === 'arrow' && (
@@ -1861,7 +1870,7 @@ function DrawPanel({
 
         <section className="dp-sec">
           <p className="hint">
-            Tipps: Mit Auswählen (Pfeil-Cursor) Zeichnungen verschieben. Linie und Fläche: Punkte nacheinander anklicken, Doppelklick oder Enter beendet. ⌘Z macht
+            Tipps: Mit Auswählen (Pfeil-Cursor) Zeichnungen verschieben. Linie und Fläche: Punkte nacheinander anklicken, Doppelklick oder Enter beendet. Tasten 1–8 wählen das Werkzeug, ⌘Z macht
             rückgängig. Die Standbild-Punkte (◆) in der Leiste unter dem Video springen zum Standbild.
           </p>
         </section>
