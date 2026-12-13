@@ -55,6 +55,40 @@ export async function getLocalVideoFile(id: string): Promise<File | null> {
   }
 }
 
+// ---------- Zuletzt benutzt (für „Platz freigeben“) ----------
+const USED_KEY = 'mf.videoUsed'
+export function lastUsed(id: string): number | null {
+  try {
+    return (JSON.parse(localStorage.getItem(USED_KEY) || '{}') as Record<string, number>)[id] ?? null
+  } catch {
+    return null
+  }
+}
+function markUsed(id: string) {
+  try {
+    const m = JSON.parse(localStorage.getItem(USED_KEY) || '{}') as Record<string, number>
+    m[id] = Date.now()
+    localStorage.setItem(USED_KEY, JSON.stringify(m))
+  } catch {
+    /* egal */
+  }
+}
+
+/**
+ * Lokale Datei zum Video eines Spiels – erst über die gespeicherte ID, sonst über Name + Größe
+ * (die ID ist je Gerät verschieden, z. B. MacBook und iPad).
+ */
+export async function getVideoFileFor(v: { localId?: string; name: string; size: number }): Promise<File | null> {
+  let id = v.localId
+  let file = id ? await getLocalVideoFile(id) : null
+  if (!file) {
+    id = findLocalVideo(v.name, v.size)?.id
+    file = id ? await getLocalVideoFile(id) : null
+  }
+  if (file && id) markUsed(id)
+  return file
+}
+
 /** Gleiches Video (Name + Größe) schon vorhanden? Dann nicht erneut kopieren. */
 export function findLocalVideo(name: string, size: number): LocalVideo | undefined {
   return readIndex().find((v) => v.name === name && v.size === size)

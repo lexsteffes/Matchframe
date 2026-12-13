@@ -1,5 +1,5 @@
 import * as dbx from './dropbox'
-import { getLocalVideoFile } from './localVideos'
+import { getVideoFileFor } from './localVideos'
 import { findDropboxCopy, type Project } from './store'
 
 // Liefert eine abspielbare Adresse für das Video eines Spiels:
@@ -20,18 +20,29 @@ export async function resolveVideo(p: Project): Promise<VideoSource> {
   const hit = cache.get(key)
   if (hit && hit.until > Date.now()) return hit.src
   let src: VideoSource | null = null
-  if (v.source === 'local' && v.localId) {
-    const file = await getLocalVideoFile(v.localId)
-    if (file) src = { url: URL.createObjectURL(file), remote: false }
-    else {
-      const copy = v.path ? { path_display: v.path } : await findDropboxCopy(v.name, v.size).catch(() => undefined)
-      if (copy) src = { url: await dbx.temporaryLink(copy.path_display), remote: true }
+  const file = await getVideoFileFor(v)
+  if (file) src = { url: URL.createObjectURL(file), remote: false }
+  else
+    try {
+      src = await remoteSource(v)
+    } catch (e) {
+      if (e instanceof dbx.OfflineError)
+        throw new Error(`Das Video „${v.name}“ liegt nicht auf diesem Gerät und ist ohne Internet nicht verfügbar. Tipp: Mit Internet in der Analyse „Auf diesem Gerät speichern“ wählen.`)
+      throw e
     }
-    if (!src) throw new Error(`Das Video „${v.name}“ ist auf diesem Mac nicht mehr gespeichert. Öffne das Spiel in der Analyse, um es neu hinzuzufügen.`)
+  cache.set(key, { src, until: Date.now() + (src.remote ? 3 * 3600_000 : Infinity) })
+  return src
+}
+
+async function remoteSource(v: NonNullable<Project['video']>): Promise<VideoSource> {
+  let src: VideoSource | null = null
+  if (v.source === 'local') {
+    const copy = v.path ? { path_display: v.path } : await findDropboxCopy(v.name, v.size).catch(() => undefined)
+    if (copy) src = { url: await dbx.temporaryLink(copy.path_display), remote: true }
+    if (!src) throw new Error(`Das Video „${v.name}“ ist auf diesem Gerät nicht gespeichert. Öffne das Spiel in der Analyse, um es hinzuzufügen.`)
   } else if (v.path) {
     src = { url: await dbx.temporaryLink(v.path), remote: true }
   } else throw new Error('Video nicht gefunden.')
-  cache.set(key, { src, until: Date.now() + (src.remote ? 3 * 3600_000 : Infinity) })
   return src
 }
 
@@ -48,8 +59,8 @@ export function forgetVideo(p: Project) {
 /** Quelle für den Export: lokale Datei direkt (schneller, ohne Objekt-URL), sonst Dropbox-Link. */
 export async function resolveExportSource(p: Project): Promise<string | File> {
   const v = p.video
-  if (v?.source === 'local' && v.localId) {
-    const file = await getLocalVideoFile(v.localId)
+  if (v) {
+    const file = await getVideoFileFor(v)
     if (file) return file
   }
   const src = await resolveVideo(p)

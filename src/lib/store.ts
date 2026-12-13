@@ -6,6 +6,7 @@ import type { CaptionPos, Freeze } from './drawing'
 //   /exporte/…                      exportierte Clips
 
 import * as dbx from './dropbox'
+import * as sync from './sync'
 
 export const VIDEO_EXT = /\.(mp4|m4v|mov|webm)$/i
 
@@ -105,53 +106,46 @@ const projectPath = (id: string) => `/projekte/${id}/projekt.json`
 // ---------- Kader ----------
 
 export async function loadSquad(): Promise<Squad> {
-  const raw = await dbx.downloadText('/kader.json')
+  const raw = await sync.readText('/kader.json')
   if (!raw) return { version: 1, teamName: '', players: [] }
   return JSON.parse(raw) as Squad
 }
 
 export async function saveSquad(squad: Squad): Promise<void> {
-  await dbx.writeFile('/kader.json', JSON.stringify(squad, null, 2))
+  await sync.writeText('/kader.json', JSON.stringify(squad, null, 2))
 }
 
 // ---------- Projekte ----------
 
 export async function listProjects(): Promise<Project[]> {
-  let entries: dbx.DropboxEntry[]
-  try {
-    entries = await dbx.listFolder('/projekte')
-  } catch (e) {
-    if (String(e).includes('not_found')) return []
-    throw e
-  }
-  const files = entries.filter((e) => e['.tag'] === 'file' && e.name === 'projekt.json')
-  const projects = await Promise.all(
-    files.map(async (f) => {
-      try {
-        const raw = await dbx.downloadText(f.path_lower)
-        return raw ? (JSON.parse(raw) as Project) : null
-      } catch {
-        return null
-      }
-    }),
-  )
-  return projects.filter((p): p is Project => !!p).sort((a, b) => b.date.localeCompare(a.date))
+  const texts = await sync.readFolder('/projekte', (name) => name === 'projekt.json')
+  return parseAll<Project>(texts).sort((a, b) => b.date.localeCompare(a.date))
+}
+
+export function parseAll<T>(texts: string[]): T[] {
+  return texts.flatMap((t) => {
+    try {
+      return [JSON.parse(t) as T]
+    } catch {
+      return []
+    }
+  })
 }
 
 export async function loadProject(id: string): Promise<Project | null> {
-  const raw = await dbx.downloadText(projectPath(id))
+  const raw = await sync.readText(projectPath(id))
   return raw ? (JSON.parse(raw) as Project) : null
 }
 
 export async function saveProject(p: Project): Promise<Project> {
   const next = { ...p, updatedAt: new Date().toISOString() }
-  await dbx.writeFile(projectPath(p.id), JSON.stringify(next, null, 2))
+  await sync.writeText(projectPath(p.id), JSON.stringify(next, null, 2))
   return next
 }
 
 /** Löscht nur das Projekt (Tags, Notizen …), nie das Video. */
 export async function deleteProject(id: string): Promise<void> {
-  await dbx.deletePath(`/projekte/${id}`)
+  await sync.removePath(`/projekte/${id}`)
 }
 
 /** Sucht in Dropbox ein Video mit gleichem Namen und gleicher Größe (Backup des Originals). */

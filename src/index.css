@@ -633,3 +633,19 @@ body.mf-focus .sidebar { display: none; }
 .name-field input:focus { border-color: var(--accent); outline: none; }
 .name-field .muted { font-size: 13px; white-space: nowrap; }
 .restore { align-self: flex-start; margin-bottom: 4px; }
+.sync-badge.ok { color: var(--accent); }
+.sync-badge.busy { color: #FACC15; }
+.sync-badge.warn { color: #F59E0B; }
+.sync-badge.err { color: #F04438; }
+.sync-badge.busy svg { animation: mf-pulse 1.4s ease-in-out infinite; }
+@keyframes mf-pulse { 50% { opacity: 0.45; } }
+.sync-count { position: absolute; right: 3px; top: 3px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #F59E0B; color: #111; font-size: 10px; font-weight: 800; display: grid; place-items: center; }
+.sidebar.rail .sync-badge[data-tip]:hover::after { white-space: normal; width: 260px; line-height: 1.4; }
+.free-space { display: flex; align-items: center; gap: 16px; }
+.free-space p { margin: 4px 0 0; line-height: 1.5; }
+.storage-main { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.backup { font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 8px; white-space: nowrap; }
+.backup.ok { color: var(--accent); background: #16231b; }
+.backup.no { color: #F59E0B; background: #2a2113; }
+.backup.unknown { color: var(--muted); background: var(--panel-2); }
+.panel.free-space { flex-direction: row; }

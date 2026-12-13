@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Sidebar } from './components/Sidebar'
 import * as dbx from './lib/dropbox'
+import { startSync } from './lib/sync'
 import { useRoute } from './lib/router'
 import { AnalyseView } from './views/AnalyseView'
 import { ConnectView } from './views/ConnectView'
@@ -15,7 +16,7 @@ import TechTest from './views/TechTest'
 export default function App() {
   const route = useRoute()
   const [connected, setConnected] = useState(dbx.isConnected())
-  const [account, setAccount] = useState<string | null>(null)
+  const [account, setAccount] = useState<string | null>(() => localStorage.getItem('mf.account'))
   const [loginError, setLoginError] = useState<string | null>(null)
   const [finishingLogin, setFinishingLogin] = useState(() => new URL(window.location.href).searchParams.has('code'))
 
@@ -29,9 +30,13 @@ export default function App() {
         setFinishingLogin(false)
       }
       if (dbx.isConnected()) {
+        startSync()
         dbx
           .accountName()
-          .then(setAccount)
+          .then((name) => {
+            setAccount(name)
+            localStorage.setItem('mf.account', name)
+          })
           .catch(() => setConnected(dbx.isConnected()))
       }
     })()

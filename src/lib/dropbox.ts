@@ -20,6 +20,24 @@ export interface DropboxEntry {
   path_lower: string
   path_display: string
   size?: number
+  content_hash?: string
+}
+
+/** Keine Internetverbindung (oder Dropbox nicht erreichbar). */
+export class OfflineError extends Error {
+  constructor() {
+    super('Keine Internetverbindung – Dropbox ist gerade nicht erreichbar.')
+  }
+}
+
+async function netFetch(input: string, init?: RequestInit): Promise<Response> {
+  if (!navigator.onLine) throw new OfflineError()
+  try {
+    return await fetch(input, init)
+  } catch (e) {
+    if (e instanceof TypeError) throw new OfflineError()
+    throw e
+  }
 }
 
 export function redirectUri(): string {
@@ -166,7 +184,7 @@ async function accessToken(): Promise<string> {
   if (!t) throw new Error('Nicht mit Dropbox verbunden.')
   if (Date.now() < t.expiresAt) return t.accessToken
   if (!t.refreshToken) throw new Error('Dropbox-Sitzung abgelaufen. Bitte neu verbinden.')
-  const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
+  const res = await netFetch('https://api.dropboxapi.com/oauth2/token', {
     method: 'POST',
     body: new URLSearchParams({
       grant_type: 'refresh_token',
@@ -185,7 +203,7 @@ async function accessToken(): Promise<string> {
 }
 
 async function rpc<T>(endpoint: string, body: unknown): Promise<T> {
-  const res = await fetch('https://api.dropboxapi.com/2/' + endpoint, {
+  const res = await netFetch('https://api.dropboxapi.com/2/' + endpoint, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + (await accessToken()), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -227,7 +245,7 @@ export async function temporaryLink(path: string): Promise<string> {
 
 /** Lädt eine Datei hoch (bis 150 MB in einem Stück). */
 export async function upload(path: string, data: Blob): Promise<DropboxEntry> {
-  const res = await fetch('https://content.dropboxapi.com/2/files/upload', {
+  const res = await netFetch('https://content.dropboxapi.com/2/files/upload', {
     method: 'POST',
     headers: {
       Authorization: 'Bearer ' + (await accessToken()),
@@ -242,7 +260,7 @@ export async function upload(path: string, data: Blob): Promise<DropboxEntry> {
 
 /** Lädt eine Datei als Text herunter. Gibt null zurück, wenn sie nicht existiert. */
 export async function downloadText(path: string): Promise<string | null> {
-  const res = await fetch('https://content.dropboxapi.com/2/files/download', {
+  const res = await netFetch('https://content.dropboxapi.com/2/files/download', {
     method: 'POST',
     headers: {
       Authorization: 'Bearer ' + (await accessToken()),
@@ -256,7 +274,7 @@ export async function downloadText(path: string): Promise<string | null> {
 
 /** Speichert Text/JSON und überschreibt eine vorhandene Datei. */
 export async function writeFile(path: string, data: Blob | string): Promise<DropboxEntry> {
-  const res = await fetch('https://content.dropboxapi.com/2/files/upload', {
+  const res = await netFetch('https://content.dropboxapi.com/2/files/upload', {
     method: 'POST',
     headers: {
       Authorization: 'Bearer ' + (await accessToken()),
@@ -285,7 +303,7 @@ export async function uploadLarge(
 ): Promise<DropboxEntry> {
   const CHUNK = 16 * 1024 * 1024
   const content = async (endpoint: string, arg: unknown, body: Blob) => {
-    const res = await fetch('https://content.dropboxapi.com/2/' + endpoint, {
+    const res = await netFetch('https://content.dropboxapi.com/2/' + endpoint, {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + (await accessToken()),

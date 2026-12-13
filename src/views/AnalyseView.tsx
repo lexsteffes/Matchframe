@@ -6,7 +6,7 @@ import { VideoPlayer, type PlayerApi } from '../components/VideoPlayer'
 import { listBoards, type Board, type BoardAction, type BoardCategory } from '../lib/boards'
 import * as dbx from '../lib/dropbox'
 import { fmtDate } from '../lib/format'
-import { getLocalVideoFile, importLocalVideo, importLocalVideoFromUrl } from '../lib/localVideos'
+import { getVideoFileFor, importLocalVideo, importLocalVideoFromUrl, localVideosSupported } from '../lib/localVideos'
 import { findDropboxCopy, loadProject, loadSquad, newId, saveProject, type Player, type Project, type Tag } from '../lib/store'
 import { ProjectDialog } from './ProjectDialog'
 
@@ -36,7 +36,7 @@ export function AnalyseView({ projectId }: { projectId: string }) {
   const videoRef = video ? (isLocal ? 'local:' + video.localId : 'dropbox:' + video.path) : null
   const [missingLocal, setMissingLocal] = useState(false)
   /** Lokale Kopie fehlt, Video läuft aus dem Dropbox-Backup */
-  const [fallback, setFallback] = useState<{ path: string; link: string } | null>(null)
+  const [fallback, setFallback] = useState<{ path: string; link: string; kind: 'backup' | 'dropbox' } | null>(null)
   const projectRef = useRef(project)
   projectRef.current = project
 
@@ -99,8 +99,15 @@ export function AnalyseView({ projectId }: { projectId: string }) {
     setVideoError(null)
     setMissingLocal(false)
     setFallback(null)
+    const offlineMsg = `Das Video „${v.name}“ liegt nicht auf diesem Gerät und ist ohne Internet nicht verfügbar. Sobald wieder Internet da ist, kannst du es hier auf dem Gerät speichern.`
+    // Liegt das Video schon auf diesem Gerät (egal ob als lokales Video oder als Kopie aus Dropbox)?
+    const local = await getVideoFileFor(v)
+    if (local && !videoRef.startsWith('local:')) {
+      setSrc(URL.createObjectURL(local))
+      return
+    }
     if (videoRef.startsWith('local:')) {
-      const file = await getLocalVideoFile(videoRef.slice(6))
+      const file = local
       if (file) {
         setSrc(URL.createObjectURL(file))
         // im Hintergrund prüfen, ob das Original auch in Dropbox liegt
@@ -112,20 +119,27 @@ export function AnalyseView({ projectId }: { projectId: string }) {
         const copy = v.path ? { path_display: v.path } : await findDropboxCopy(v.name, v.size)
         if (copy) {
           const link = await dbx.temporaryLink(copy.path_display)
-          setFallback({ path: copy.path_display, link })
+          setFallback({ path: copy.path_display, link, kind: 'backup' })
           setSrc(link)
           rememberBackup(copy.path_display)
           return
         }
-      } catch {
+      } catch (e) {
+        if (e instanceof dbx.OfflineError) {
+          setVideoError(offlineMsg)
+          return
+        }
         /* kein Backup erreichbar */
       }
       setMissingLocal(true)
       return
     }
     try {
-      setSrc(await dbx.temporaryLink(videoRef.slice(8)))
+      const link = await dbx.temporaryLink(videoRef.slice(8))
+      setSrc(link)
+      if (localVideosSupported()) setFallback({ path: videoRef.slice(8), link, kind: 'dropbox' })
     } catch (e) {
+      if (e instanceof dbx.OfflineError) return setVideoError(offlineMsg)
       const msg = (e as Error).message
       setVideoError(msg.includes('not_found') ? 'Das Video wurde in Dropbox nicht gefunden (verschoben oder gelöscht?).' : msg)
     }
@@ -155,6 +169,7 @@ export function AnalyseView({ projectId }: { projectId: string }) {
           : await importLocalVideoFromUrl(source.link, p.video.name, p.video.size, setReadding)
       const path = source instanceof File ? p.video.path : source.path
       update((cur) => ({ ...cur, video: { source: 'local', localId: v.id, name: v.name, size: v.size, path } }), true)
+      if (!(source instanceof File)) setFallback(null)
     } catch (e) {
       setVideoError((e as Error).message)
     } finally {
@@ -337,12 +352,19 @@ export function AnalyseView({ projectId }: { projectId: string }) {
             <div className="banner">
               <Icon name="dropbox" size={18} />
               <span className="grow">
-                Die lokale Kopie fehlt – das Video läuft gerade aus deinem Dropbox-Backup.
-                {readding !== null && ` Speichere lokal … ${Math.round(readding * 100)} %`}
+                {fallback.kind === 'backup'
+                  ? 'Das Video liegt nicht auf diesem Gerät – es läuft gerade aus deinem Dropbox-Backup.'
+                  : 'Das Video läuft gerade aus Dropbox. Auf dem Gerät gespeichert geht alles schneller und auch ohne Internet.'}
+                {readding !== null && ` Speichere auf dem Gerät … ${Math.round(readding * 100)} %`}
               </span>
               {readding === null && (
                 <button className="btn primary small" onClick={() => storeLocally(fallback)}>
-                  Wieder lokal speichern
+                  Auf diesem Gerät speichern
+                </button>
+              )}
+              {readding === null && fallback.kind === 'dropbox' && (
+                <button className="icon-btn" onClick={() => setFallback(null)} aria-label="Hinweis ausblenden" title="Hinweis ausblenden">
+                  <Icon name="close" size={16} />
                 </button>
               )}
             </div>

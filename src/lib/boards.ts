@@ -1,8 +1,8 @@
 // Tagging-Boards: Kategorien (Spalten) mit Aktionen (Buttons).
 // Gespeichert in Dropbox unter /boards/<id>.json
 
-import * as dbx from './dropbox'
-import { newId } from './store'
+import * as sync from './sync'
+import { newId, parseAll } from './store'
 
 export interface BoardAction {
   id: string
@@ -118,40 +118,19 @@ const boardPath = (id: string) => `/boards/${id}.json`
 
 /** Alle Boards; ist noch keins gespeichert, gibt es die Vorlage „Fußball Standard“. */
 export async function listBoards(): Promise<Board[]> {
-  let entries: dbx.DropboxEntry[] = []
-  try {
-    entries = await dbx.listFolder('/boards')
-  } catch (e) {
-    if (!String(e).includes('not_found')) throw e
-  }
-  const boards = (
-    await Promise.all(
-      entries
-        .filter((e) => e['.tag'] === 'file' && e.name.endsWith('.json'))
-        .map(async (e) => {
-          try {
-            const raw = await dbx.downloadText(e.path_lower)
-            return raw ? (JSON.parse(raw) as Board) : null
-          } catch {
-            return null
-          }
-        }),
-    )
-  ).filter((b): b is Board => !!b)
+  const boards = parseAll<Board>(await sync.readFolder('/boards', (n) => n.endsWith('.json')))
   if (!boards.some((b) => b.id === DEFAULT_BOARD_ID)) boards.unshift(defaultBoard())
   return boards.sort((a, b) => (a.id === DEFAULT_BOARD_ID ? -1 : b.id === DEFAULT_BOARD_ID ? 1 : a.name.localeCompare(b.name)))
 }
 
 export async function saveBoard(b: Board): Promise<Board> {
   const next = { ...b, updatedAt: new Date().toISOString() }
-  await dbx.writeFile(boardPath(b.id), JSON.stringify(next, null, 2))
+  await sync.writeText(boardPath(b.id), JSON.stringify(next, null, 2))
   return next
 }
 
 export async function deleteBoard(id: string): Promise<void> {
-  await dbx.deletePath(boardPath(id)).catch((e) => {
-    if (!String(e).includes('not_found')) throw e
-  })
+  await sync.removePath(boardPath(id))
 }
 
 export function copyBoard(b: Board, name: string): Board {
