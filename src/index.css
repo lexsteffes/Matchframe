@@ -585,3 +585,17 @@ body.mf-focus .sidebar { display: none; }
 .freeze-row .num { width: 20px; height: 20px; border-radius: 5px; background: var(--panel-2); display: grid; place-items: center; font-size: 11px; font-weight: 700; }
 .freeze-edit { display: flex; flex-direction: column; gap: 8px; padding: 0 10px 10px; }
 .danger-link { color: #fda29b; align-self: flex-start; }
+
+/* Überschriften der Aktionen deutlicher; Zeichnen mit großem Bild */
+.scene-group { margin-bottom: 14px; }
+.scene-group-head { margin: 4px 0 6px; padding: 10px 8px 10px 12px; border: 1px solid var(--line-2); border-left: 4px solid var(--gc, var(--accent)); border-radius: 10px; background: #1c2327; font-size: 14px; font-weight: 700; box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35); }
+.scene-group-head .count { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 10px; background: #2a3237; color: var(--text); font-size: 11.5px; font-weight: 700; }
+.scene-group-head .sw { display: none; }
+.scene-group-head .small { font-weight: 500; }
+.scene-group .lib-list { padding-left: 10px; }
+.scenes.drawing .scenes-head { display: none; }
+.scenes.drawing .scenes-body { padding: 8px; gap: 8px; }
+.scenes.drawing .scenes-video { gap: 6px; }
+.scenes.drawing .scenes-side { flex-basis: 300px; }
+@media (min-width: 1700px) { .scenes.drawing .scenes-side { flex-basis: 340px; } }
+.draw-bar .auto-next { white-space: nowrap; }

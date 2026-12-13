@@ -1,4 +1,4 @@
-import type { Freeze } from './drawing'
+import type { CaptionPos, Freeze } from './drawing'
 // Datenhaltung in Dropbox (App-Ordner):
 //   /kader.json                     Mannschaft und Spieler
 //   /projekte/<id>/projekt.json     ein Spiel mit Video-Verweis (später auch Tags, Clips …)
@@ -75,6 +75,8 @@ export interface Tag {
   freezes?: Freeze[]
   /** Kommentar, der während der Szene unten eingeblendet wird */
   comment?: string
+  /** Position des Kommentars im Video */
+  commentPos?: CaptionPos
   createdAt: string
 }
 

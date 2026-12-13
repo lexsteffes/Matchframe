@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { defaultCurve, drawCaption, drawShapes, handlesOf, hitShape, moveShape, setHandle, type Pt, type Shape } from '../lib/drawing'
+import { defaultCurve, drawCaption, drawShapes, handlesOf, hitShape, moveShape, setHandle, type CaptionPos, type Pt, type Shape } from '../lib/drawing'
 import { newId } from '../lib/store'
 
-export type Tool = 'select' | 'arrow' | 'line' | 'area' | 'spot' | 'text' | 'free'
+export type Tool = 'select' | 'arrow' | 'line' | 'area' | 'spot' | 'ring' | 'text' | 'free'
 export type ArrowStyle = 'straight' | 'dashed' | 'curved'
 
 /**
@@ -12,6 +12,7 @@ export type ArrowStyle = 'straight' | 'dashed' | 'curved'
 export function DrawingCanvas({
   shapes,
   caption,
+  captionPos = 'left',
   editable,
   tool = 'select',
   color = '#FFFFFF',
@@ -20,9 +21,11 @@ export function DrawingCanvas({
   onSelect,
   onChange,
   hint,
+  textStyle,
 }: {
   shapes: Shape[]
   caption?: string
+  captionPos?: CaptionPos
   editable: boolean
   tool?: Tool
   color?: string
@@ -32,6 +35,8 @@ export function DrawingCanvas({
   /** commit = Ende einer Geste (für Rückgängig) */
   onChange?: (shapes: Shape[], commit: boolean) => void
   hint?: string
+  /** Größe/Hintergrund für neue Texte */
+  textStyle?: { size: number; bg: boolean }
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -79,8 +84,8 @@ export function DrawingCanvas({
     // Gummiband bei Linie/Fläche bis zum Mauszeiger
     if (draft && (draft.t === 'line' || draft.t === 'area') && hover) list = [...shapes, { ...draft, pts: [...draft.pts, hover] }]
     drawShapes(ctx, rect.w, rect.h, list, editable ? selectedId : null)
-    if (caption) drawCaption(ctx, rect.w, rect.h, caption)
-  }, [shapes, draft, hover, rect, selectedId, caption, editable])
+    if (caption) drawCaption(ctx, rect.w, rect.h, caption, captionPos)
+  }, [shapes, draft, hover, rect, selectedId, caption, captionPos, editable])
 
   const toPt = (e: { clientX: number; clientY: number }): Pt => {
     const r = canvas.current!.getBoundingClientRect()
@@ -163,11 +168,12 @@ export function DrawingCanvas({
         gesture.current = { kind: 'draw' }
         break
       case 'spot':
-        setDraft({ id, t: 'spot', p, r: 0.03, color })
+      case 'ring':
+        setDraft({ id, t: 'spot', p, r: 0.03, color, ring: tool === 'ring' || undefined })
         gesture.current = { kind: 'draw' }
         break
       case 'text': {
-        const shape: Shape = { id, t: 'text', p, text: 'Text', color }
+        const shape: Shape = { id, t: 'text', p, text: 'Text', color, size: textStyle?.size, bg: textStyle?.bg === false ? false : undefined }
         onChange?.([...shapes, shape], true)
         onSelect?.(id)
         break

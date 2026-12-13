@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { DrawingCanvas, type ArrowStyle, type Tool } from '../components/DrawingCanvas'
-import { DEFAULT_FREEZE, DRAW_COLORS, type Freeze, type Shape } from '../lib/drawing'
+import { DEFAULT_FREEZE, DRAW_COLORS, TEXT_SIZES, type CaptionPos, type Freeze, type Shape } from '../lib/drawing'
 import { VideoPlayer, type PlayerApi } from '../components/VideoPlayer'
 import { fastExportClip, fastExportSupported } from '../lib/fastExporter'
 import { fmtDate, fmtTime } from '../lib/format'
@@ -29,7 +29,8 @@ const TOOLS: { id: Tool; icon: string; title: string }[] = [
   { id: 'arrow', icon: 'arrowTool', title: 'Pfeil (ziehen)' },
   { id: 'line', icon: 'lineTool', title: 'Linie/Kette zwischen Spielern (klicken, Doppelklick beendet)' },
   { id: 'area', icon: 'area', title: 'Fläche (Punkte klicken, am Startpunkt schließen)' },
-  { id: 'spot', icon: 'spot', title: 'Spieler markieren (auf die Füße klicken, ziehen = Größe)' },
+  { id: 'spot', icon: 'spot', title: 'Spieler hervorheben – Lichtkegel (auf die Füße klicken, ziehen = Größe)' },
+  { id: 'ring', icon: 'ring', title: 'Kreis unter Spieler (auf die Füße klicken, ziehen = Größe)' },
   { id: 'text', icon: 'text', title: 'Text (klicken)' },
   { id: 'free', icon: 'free', title: 'Freihand' },
 ]
@@ -40,6 +41,11 @@ const ARROW_STYLES: { id: ArrowStyle; label: string }[] = [
 ]
 
 const NO_FREEZES: Freeze[] = []
+const CAPTION_POS: { id: CaptionPos; label: string }[] = [
+  { id: 'left', label: 'Links' },
+  { id: 'center', label: 'Mitte' },
+  { id: 'right', label: 'Rechts' },
+]
 const FILTER_KEY = 'mf.sceneFilters'
 interface Filters {
   games: string[]
@@ -199,7 +205,9 @@ export function ScenesView({ projectId }: { projectId?: string }) {
     ? { ...baseClip, start: override?.start ?? baseClip.start, end: override?.end ?? baseClip.end, itemId: entry?.itemId }
     : null
 
-  const playQueue = useCallback((clips: Clip[], index: number) => {
+  /** sequence = alle nacheinander (Gruppe/Playlist ▶); einzelne Szene angeklickt → am Ende anhalten */
+  const playQueue = useCallback((clips: Clip[], index: number, sequence = true) => {
+    setAutoNext(sequence)
     setQueue(clips.map((c) => ({ key: c.key, itemId: c.itemId })))
     setQi(index)
     setPlayNonce((n) => n + 1)
@@ -234,15 +242,25 @@ export function ScenesView({ projectId }: { projectId?: string }) {
 
   // ---------- Zeichnen & Standbilder ----------
   const [drawMode, setDrawMode] = useState(false)
+  // Beim Zeichnen: Menü ausblenden, damit das Bild so groß wie möglich wird
+  useEffect(() => {
+    document.body.classList.toggle('mf-focus', drawMode)
+    return () => document.body.classList.remove('mf-focus')
+  }, [drawMode])
   const [tool, setTool] = useState<Tool>('arrow')
   const [color, setColor] = useState(DRAW_COLORS[1])
   const [arrowStyle, setArrowStyle] = useState<ArrowStyle>('straight')
+  const [textSize, setTextSize] = useState(1)
+  const [textBg, setTextBg] = useState(true)
   const [selShape, setSelShape] = useState<string | null>(null)
   const [editFreezeId, setEditFreezeId] = useState<string | null>(null)
   /** Standbild, das gerade beim Abspielen gezeigt wird */
   const [activeFreeze, setActiveFreeze] = useState<string | null>(null)
   const freezeTimer = useRef<number | undefined>(undefined)
   const lastT = useRef(0)
+  /** zuletzt gezeigtes Standbild (nicht sofort erneut auslösen) */
+  const passed = useRef(-1)
+  const freezeSince = useRef(0)
   const freezes = current?.tag.freezes ?? NO_FREEZES
 
   const endFreeze = useCallback((resume: boolean) => {
@@ -257,6 +275,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
     setSelShape(null)
     setEditFreezeId(null)
     lastT.current = (current?.start ?? 0) - 0.05
+    passed.current = -1
     history.current = []
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.key, playNonce, qi])
@@ -348,31 +367,46 @@ export function ScenesView({ projectId }: { projectId?: string }) {
       const t = api?.getTime() ?? 0
       if (c && api && pendingStart.current === null) {
         const list = c.tag.freezes ?? []
-        if (dm) {
-          // Im Zeichenmodus: Standbild an der aktuellen Position bearbeiten
-          const near = list.find((f) => Math.abs(f.time - t) < 0.08)
-          if ((near?.id ?? null) !== ef) {
-            setEditFreezeId(near?.id ?? null)
-            setSelShape(null)
-          }
-        } else if (af) {
-          if (!api.isPaused()) {
+        if (af) {
+          // Standbild läuft – erst beenden, wenn wirklich jemand auf Abspielen drückt
+          if (!api.isPaused() && performance.now() - freezeSince.current > 300) {
             clearTimeout(freezeTimer.current)
             setActiveFreeze(null)
           }
         } else if (!api.isPaused()) {
-          const f = list.find((f) => f.time > lastT.current + 0.001 && f.time <= t + 0.03 && f.time >= c.start - 0.05 && f.time <= c.end + 0.05)
+          const f = list.find(
+            (f) =>
+              f.time > Math.max(lastT.current, passed.current) + 0.001 && f.time <= t + 0.03 && f.time >= c.start - 0.05 && f.time <= c.end + 0.05,
+          )
           if (f) {
             api.pause()
             api.seek(f.time)
+            passed.current = f.time
+            freezeSince.current = performance.now()
             setActiveFreeze(f.id)
+            if (dm) {
+              setEditFreezeId(null)
+              setSelShape(null)
+            }
             clearTimeout(freezeTimer.current)
             freezeTimer.current = window.setTimeout(() => {
               setActiveFreeze(null)
               apiRef.current?.play()
             }, f.duration * 1000)
+          } else if (dm && ef) {
+            setEditFreezeId(null)
+            setSelShape(null)
+          }
+        } else if (dm) {
+          // Im Zeichenmodus (angehalten): Standbild an der aktuellen Position bearbeiten
+          const near = list.find((f) => Math.abs(f.time - t) < 0.08)
+          if ((near?.id ?? null) !== ef) {
+            setEditFreezeId(near?.id ?? null)
+            setSelShape(null)
           }
         }
+        // zurückgespult: Standbilder dahinter wieder scharf schalten
+        if (t < passed.current - 0.2) passed.current = -1
       }
       lastT.current = t
       if (c && i !== null && api && !api.isPaused() && pendingStart.current === null && api.getTime() >= c.end - 0.04) {
@@ -589,7 +623,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
   }
 
   return (
-    <div className="scenes">
+    <div className={'scenes' + (drawMode ? ' drawing' : '')}>
       <header className="scenes-head">
         <div className="scenes-title">
           <h1>Szenen</h1>
@@ -680,6 +714,38 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                   ))}
                 </div>
               )}
+              {(tool === 'text' || selShapeObj?.t === 'text') && (
+                <>
+                  <div className="seg" title="Textgröße">
+                    {TEXT_SIZES.map((z) => {
+                      const cur = selShapeObj?.t === 'text' ? (selShapeObj.size ?? 1) : textSize
+                      return (
+                        <button
+                          key={z.label}
+                          className={cur === z.v ? 'on' : ''}
+                          onClick={() => {
+                            setTextSize(z.v)
+                            if (selShapeObj?.t === 'text') patchShape({ size: z.v })
+                          }}
+                        >
+                          {z.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <label className="auto-next" title="Text mit dunklem Kasten hinterlegen">
+                    <input
+                      type="checkbox"
+                      checked={selShapeObj?.t === 'text' ? selShapeObj.bg !== false : textBg}
+                      onChange={(e) => {
+                        setTextBg(e.target.checked)
+                        if (selShapeObj?.t === 'text') patchShape({ bg: e.target.checked })
+                      }}
+                    />{' '}
+                    Hintergrund
+                  </label>
+                </>
+              )}
               <span className="bar-sep" />
               {DRAW_COLORS.map((c) => (
                 <button
@@ -755,7 +821,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                 </button>
               </>
             ) : (
-              <span className="muted">Klicke rechts auf eine Szene – danach laufen alle weiteren automatisch nacheinander.</span>
+              <span className="muted">Klicke rechts auf eine Szene, um sie abzuspielen – mit ▶ bei einer Überschrift laufen alle Szenen nacheinander.</span>
             )}
           </div>
           )}
@@ -774,15 +840,19 @@ export function ScenesView({ projectId }: { projectId?: string }) {
               hideBigPlay={drawMode || !!activeFreeze}
               overlay={(() => {
                 if (!current) return null
-                const shown = drawMode ? editFreeze : freezes.find((f) => f.id === activeFreeze)
+                const playing = freezes.find((f) => f.id === activeFreeze)
+                const editing = drawMode && !playing
+                const shown = editing ? editFreeze : playing
                 const caption = shown?.caption || current.tag.comment
-                if (!drawMode && !shown && !caption) return null
+                if (!editing && !shown && !caption) return null
                 return (
                   <>
                     <DrawingCanvas
                       shapes={shown?.shapes ?? []}
                       caption={caption}
-                      editable={drawMode}
+                      captionPos={current.tag.commentPos ?? 'left'}
+                      editable={editing}
+                      textStyle={{ size: textSize, bg: textBg }}
                       tool={tool}
                       color={color}
                       arrowStyle={arrowStyle}
@@ -795,7 +865,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                           : 'Zeichne direkt ins Bild – an dieser Stelle entsteht ein Standbild. Mit ←/→ oder der Leiste unten die Stelle wählen.'
                       }
                     />
-                    {!drawMode && shown && (
+                    {!editing && shown && (
                       <button className="freeze-pill" onClick={() => endFreeze(true)} title="Weiter abspielen">
                         <Icon name="pause" size={12} /> Standbild · weiter
                       </button>
@@ -843,6 +913,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
               selected={selShapeObj}
               players={players}
               onComment={(comment) => updateTag(current.project.id, current.tag.id, { comment })}
+              onCommentPos={(commentPos) => updateTag(current.project.id, current.tag.id, { commentPos })}
               onAddFreeze={() => addFreezeHere()}
               onGoto={(f) => {
                 apiRef.current?.pause()
@@ -899,7 +970,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                   const order = groups.flatMap((x) => x.clips)
                   return (
                     <div key={g.id} className="scene-group">
-                      <div className="scene-group-head">
+                      <div className="scene-group-head" style={{ '--gc': g.color ?? 'var(--accent)' } as React.CSSProperties}>
                         <input
                           type="checkbox"
                           checked={all}
@@ -936,7 +1007,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                         {g.clips.map((c) => (
                           <li key={c.key} className={(current?.key === c.key && !current.itemId ? 'playing ' : '') + (selected.has(c.key) ? 'checked' : '')}>
                             <input type="checkbox" checked={selected.has(c.key)} onChange={() => toggleSelected(c.key)} aria-label={`${c.tag.name} auswählen`} />
-                            <button className="lib-scene" onClick={() => playQueue(order, order.indexOf(c))}>
+                            <button className="lib-scene" onClick={() => playQueue(order, order.indexOf(c), false)}>
                               {groupBy === 'spiel' && <span className="sw" style={{ background: c.tag.color }} />}
                               <span className="scene-main">
                                 <span className="scene-name">
@@ -1025,11 +1096,11 @@ export function ScenesView({ projectId }: { projectId?: string }) {
               onBack={() => setOpenListId(null)}
               onRename={(name) => updatePlaylist(openList.id, (p) => ({ ...p, name }))}
               onItems={(items) => updatePlaylist(openList.id, (p) => ({ ...p, items }), true)}
-              onPlay={(index) => {
+              onPlay={(index, single) => {
                 const clips = listClips(openList)
                 const playable = clips.filter((c): c is Clip => !!c)
                 const target = clips[index]
-                playQueue(playable, target ? playable.indexOf(target) : 0)
+                playQueue(playable, target ? playable.indexOf(target) : 0, !single)
               }}
               onDownload={() => startDownload(listClips(openList).filter((c): c is Clip => !!c))}
               onDelete={() => {
@@ -1416,7 +1487,7 @@ function PlaylistDetail({
   onBack: () => void
   onRename: (name: string) => void
   onItems: (items: PlaylistItem[]) => void
-  onPlay: (index: number) => void
+  onPlay: (index: number, single?: boolean) => void
   onDelete: () => void
   onDownload: () => void
 }) {
@@ -1499,7 +1570,7 @@ function PlaylistDetail({
                 </span>
                 <span className="num">{i + 1}</span>
                 {c ? (
-                  <button className="lib-scene" onClick={() => onPlay(i)}>
+                  <button className="lib-scene" onClick={() => onPlay(i, true)}>
                     <span className="sw" style={{ background: c.tag.color }} />
                     <span className="scene-main">
                       <span className="scene-name">{c.tag.name}</span>
@@ -1578,6 +1649,7 @@ function DrawPanel({
   selected,
   players,
   onComment,
+  onCommentPos,
   onAddFreeze,
   onGoto,
   onPatchFreeze,
@@ -1591,6 +1663,7 @@ function DrawPanel({
   selected: Shape | null
   players: Player[]
   onComment: (c: string) => void
+  onCommentPos: (p: CaptionPos) => void
   onAddFreeze: () => void
   onGoto: (f: Freeze) => void
   onPatchFreeze: (id: string, patch: Partial<Freeze>) => void
@@ -1629,6 +1702,16 @@ function DrawPanel({
             onChange={(e) => onComment(e.target.value)}
             placeholder="Wird unten im Video eingeblendet, z. B. „Achte auf die Abstände in der Viererkette“"
           />
+          <div className="dp-row small">
+            <span className="grow muted">Position im Bild</span>
+            <div className="seg" role="group" aria-label="Position des Kommentars">
+              {CAPTION_POS.map((cp) => (
+                <button key={cp.id} className={(clip.tag.commentPos ?? 'left') === cp.id ? 'on' : ''} onClick={() => onCommentPos(cp.id)}>
+                  {cp.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
 
         <section className="dp-sec">
@@ -1697,7 +1780,28 @@ function DrawPanel({
               </>
             )}
             {selected.t === 'text' && (
-              <textarea ref={textRef} className="dp-input" rows={2} value={selected.text} onChange={(e) => onPatchShape({ text: e.target.value })} />
+              <>
+                <textarea ref={textRef} className="dp-input" rows={2} value={selected.text} onChange={(e) => onPatchShape({ text: e.target.value })} />
+                <div className="dp-row small">
+                  <span className="grow muted">Größe</span>
+                  <div className="seg" role="group" aria-label="Textgröße">
+                    {TEXT_SIZES.map((z) => (
+                      <button key={z.label} className={(selected.size ?? 1) === z.v ? 'on' : ''} onClick={() => onPatchShape({ size: z.v })}>
+                        {z.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="dp-row small">
+                  <input type="checkbox" checked={selected.bg !== false} onChange={(e) => onPatchShape({ bg: e.target.checked })} /> Mit Hintergrund
+                </label>
+                <p className="hint">Farbe oben in der Leiste wählen.</p>
+              </>
+            )}
+            {selected.t === 'spot' && (
+              <label className="dp-row small">
+                <input type="checkbox" checked={!selected.ring} onChange={(e) => onPatchShape({ ring: e.target.checked ? undefined : true })} /> Mit Lichtkegel
+              </label>
             )}
             {selected.t === 'arrow' && (
               <div className="seg">

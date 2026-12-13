@@ -31,17 +31,31 @@ export interface SpotShape extends Base {
   /** Radius (horizontal) relativ zur Bildbreite */
   r: number
   label?: string
+  /** nur Kreis am Boden, ohne Lichtkegel */
+  ring?: boolean
 }
 export interface TextShape extends Base {
   t: 'text'
   p: Pt
   text: string
+  /** Schriftgröße als Faktor (1 = normal) */
+  size?: number
+  /** Hintergrund-Kasten (Standard: an) */
+  bg?: boolean
 }
 export interface FreeShape extends Base {
   t: 'free'
   pts: Pt[]
 }
 export type Shape = ArrowShape | LineShape | AreaShape | SpotShape | TextShape | FreeShape
+
+export type CaptionPos = 'left' | 'center' | 'right'
+export const TEXT_SIZES = [
+  { v: 0.75, label: 'S' },
+  { v: 1, label: 'M' },
+  { v: 1.5, label: 'L' },
+  { v: 2.2, label: 'XL' },
+]
 
 /** Standbild: Video hält an `time` für `duration` Sekunden an und zeigt die Zeichnung. */
 export interface Freeze {
@@ -170,25 +184,29 @@ function drawSpot(ctx: Ctx2D, sp: SpotShape, w: number, h: number, s: number) {
   const y = Y(sp.p, h)
   const rx = sp.r * w
   const ry = rx * 0.36
-  // Lichtkegel nach oben
-  const beamH = rx * 3.2
-  const g = ctx.createLinearGradient(0, y, 0, y - beamH)
-  g.addColorStop(0, rgba(sp.color, 0.32))
-  g.addColorStop(1, rgba(sp.color, 0))
+  const beamH = sp.ring ? rx * 2.4 : rx * 3.2
   ctx.shadowBlur = 0
-  ctx.fillStyle = g
-  ctx.beginPath()
-  ctx.moveTo(x - rx, y)
-  ctx.lineTo(x - rx * 0.55, y - beamH)
-  ctx.lineTo(x + rx * 0.55, y - beamH)
-  ctx.lineTo(x + rx, y)
-  ctx.closePath()
-  ctx.fill()
+  if (!sp.ring) {
+    // Lichtkegel nach oben
+    const g = ctx.createLinearGradient(0, y, 0, y - beamH)
+    g.addColorStop(0, rgba(sp.color, 0.32))
+    g.addColorStop(1, rgba(sp.color, 0))
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.moveTo(x - rx, y)
+    ctx.lineTo(x - rx * 0.55, y - beamH)
+    ctx.lineTo(x + rx * 0.55, y - beamH)
+    ctx.lineTo(x + rx, y)
+    ctx.closePath()
+    ctx.fill()
+  }
   // Ring am Boden
   ctx.beginPath()
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
-  ctx.fillStyle = rgba(sp.color, 0.25)
-  ctx.fill()
+  if (!sp.ring) {
+    ctx.fillStyle = rgba(sp.color, 0.25)
+    ctx.fill()
+  }
   ctx.shadowBlur = 6 * s
   ctx.shadowColor = 'rgba(0,0,0,0.5)'
   ctx.strokeStyle = sp.color
@@ -215,29 +233,44 @@ function drawSpot(ctx: Ctx2D, sp: SpotShape, w: number, h: number, s: number) {
 
 function drawText(ctx: Ctx2D, t: TextShape, w: number, h: number, s: number) {
   const box = textBox(ctx, t, w, h, s)
-  ctx.shadowBlur = 6 * s
-  ctx.fillStyle = 'rgba(15,18,20,0.82)'
-  roundRect(ctx, box.x, box.y, box.w, box.h, 8 * s)
-  ctx.fill()
-  ctx.shadowBlur = 0
-  ctx.fillStyle = t.color
-  roundRect(ctx, box.x, box.y, 5 * s, box.h, 2 * s)
-  ctx.fill()
-  ctx.fillStyle = '#FFFFFF'
-  ctx.font = `600 ${box.size}px ${FONT}`
+  const bg = t.bg !== false
+  if (bg) {
+    ctx.shadowBlur = 6 * s
+    ctx.fillStyle = 'rgba(15,18,20,0.82)'
+    roundRect(ctx, box.x, box.y, box.w, box.h, 8 * s * box.k)
+    ctx.fill()
+  }
+  ctx.font = `${bg ? 600 : 800} ${box.size}px ${FONT}`
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'left'
-  box.lines.forEach((line, i) => ctx.fillText(line, box.x + 16 * s, box.y + box.pad + box.lh * (i + 0.5)))
+  ctx.lineJoin = 'round'
+  box.lines.forEach((line, i) => {
+    const ty = box.y + box.pad + box.lh * (i + 0.5)
+    if (!bg) {
+      // ohne Kasten: dunkle Kontur, damit der Text auf jedem Rasen lesbar bleibt
+      ctx.shadowBlur = 8 * s
+      ctx.shadowColor = 'rgba(0,0,0,0.7)'
+      ctx.strokeStyle = isLight(t.color) ? 'rgba(10,12,14,0.85)' : 'rgba(255,255,255,0.9)'
+      ctx.lineWidth = Math.max(2, box.size * 0.16)
+      ctx.strokeText(line, box.x + box.padX, ty)
+      ctx.shadowBlur = 0
+    }
+    ctx.fillStyle = t.color
+    ctx.fillText(line, box.x + box.padX, ty)
+  })
 }
 
 function textBox(ctx: Ctx2D, t: TextShape, w: number, h: number, s: number) {
-  const size = 22 * s
+  const k = t.size ?? 1
+  const size = 22 * s * k
   const lh = size * 1.3
-  const pad = 9 * s
-  ctx.font = `600 ${size}px ${FONT}`
+  const bg = t.bg !== false
+  const pad = (bg ? 9 : 2) * s * k
+  const padX = (bg ? 13 : 2) * s * k
+  ctx.font = `${bg ? 600 : 800} ${size}px ${FONT}`
   const lines = (t.text || ' ').split('\n')
   const tw = Math.max(...lines.map((l) => ctx.measureText(l).width))
-  return { x: X(t.p, w), y: Y(t.p, h), w: tw + 16 * s + 12 * s, h: lines.length * lh + pad * 2, lines, size, lh, pad }
+  return { x: X(t.p, w), y: Y(t.p, h), w: tw + padX * 2, h: lines.length * lh + pad * 2, lines, size, lh, pad, padX, k }
 }
 
 function drawFree(ctx: Ctx2D, f: FreeShape, w: number, h: number, s: number) {
@@ -257,12 +290,12 @@ function drawFree(ctx: Ctx2D, f: FreeShape, w: number, h: number, s: number) {
 }
 
 /** Kommentar unten im Bild (Bauchbinde). */
-export function drawCaption(ctx: Ctx2D, w: number, h: number, text: string) {
+export function drawCaption(ctx: Ctx2D, w: number, h: number, text: string, pos: CaptionPos = 'left') {
   if (!text.trim()) return
   const s = unit(h)
-  const size = 24 * s
+  const size = 22 * s
   const lh = size * 1.35
-  const maxW = w * 0.8
+  const maxW = pos === 'center' ? w * 0.8 : w * 0.42
   ctx.save()
   ctx.font = `600 ${size}px ${FONT}`
   const lines: string[] = []
@@ -280,8 +313,9 @@ export function drawCaption(ctx: Ctx2D, w: number, h: number, text: string) {
   const tw = Math.max(...lines.map((l) => ctx.measureText(l).width))
   const bw = tw + 44 * s
   const bh = lines.length * lh + 22 * s
-  const bx = (w - bw) / 2
-  const by = h - bh - 28 * s
+  const margin = 20 * s
+  const bx = pos === 'center' ? (w - bw) / 2 : pos === 'left' ? margin : w - bw - margin
+  const by = h - bh - margin
   ctx.shadowColor = 'rgba(0,0,0,0.5)'
   ctx.shadowBlur = 10 * s
   ctx.fillStyle = 'rgba(15,18,20,0.86)'
@@ -293,8 +327,8 @@ export function drawCaption(ctx: Ctx2D, w: number, h: number, text: string) {
   ctx.fill()
   ctx.fillStyle = '#FFFFFF'
   ctx.textBaseline = 'middle'
-  ctx.textAlign = 'center'
-  lines.forEach((l, i) => ctx.fillText(l, w / 2 + 3 * s, by + 11 * s + lh * (i + 0.5)))
+  ctx.textAlign = 'left'
+  lines.forEach((l, i) => ctx.fillText(l, bx + 25 * s, by + 11 * s + lh * (i + 0.5)))
   ctx.restore()
 }
 
@@ -425,7 +459,7 @@ export function hitShape(ctx: Ctx2D, sh: Shape, px: number, py: number, w: numbe
       const rx = sh.r * w
       const ry = rx * 0.36
       const inEllipse = ((px - x) / (rx + tol)) ** 2 + ((py - y) / (ry + tol)) ** 2 <= 1
-      const inBeam = px > x - rx && px < x + rx && py < y && py > y - rx * 3.2
+      const inBeam = !sh.ring && px > x - rx && px < x + rx && py < y && py > y - rx * 3.2
       return inEllipse || inBeam
     }
     case 'text': {
