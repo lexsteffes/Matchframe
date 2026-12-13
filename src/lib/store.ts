@@ -1,3 +1,4 @@
+import type { Freeze } from './drawing'
 // Datenhaltung in Dropbox (App-Ordner):
 //   /kader.json                     Mannschaft und Spieler
 //   /projekte/<id>/projekt.json     ein Spiel mit Video-Verweis (später auch Tags, Clips …)
@@ -70,6 +71,10 @@ export interface Tag {
   end: number
   /** Spieler-IDs aus dem Kader */
   players: string[]
+  /** Standbilder mit Zeichnungen (Clip-Editor) */
+  freezes?: Freeze[]
+  /** Kommentar, der während der Szene unten eingeblendet wird */
+  comment?: string
   createdAt: string
 }
 

@@ -28,6 +28,8 @@ export function VideoPlayer({
   apiRef,
   onDuration,
   below,
+  overlay,
+  hideBigPlay,
 }: {
   src: string
   remote?: boolean
@@ -36,6 +38,10 @@ export function VideoPlayer({
   onDuration?: (d: number) => void
   /** Inhalt unter der Steuerleiste (z. B. Tag-Timeline), bleibt im Vollbild sichtbar */
   below?: ReactNode
+  /** Ebene über dem Bild (Zeichnungen) */
+  overlay?: ReactNode
+  /** Großes Play-Symbol ausblenden (z. B. beim Zeichnen) */
+  hideBigPlay?: boolean
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
@@ -195,7 +201,8 @@ export function VideoPlayer({
           }}
         />
         {waiting && <div className="vp-spinner" aria-label="Lädt" />}
-        {!playing && !waiting && (
+        {overlay}
+        {!playing && !waiting && !hideBigPlay && (
           <div className="vp-bigplay" aria-hidden="true">
             <Icon name="play" size={30} />
           </div>
