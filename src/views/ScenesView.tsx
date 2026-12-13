@@ -220,8 +220,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
     const token = ++loadToken.current
     setVideoError(null)
     if (src?.projectId === current.project.id && apiRef.current && apiRef.current.getDuration() > 0) {
-      apiRef.current.seek(current.start)
-      apiRef.current.play()
+      apiRef.current.playFrom(current.start)
       return
     }
     pendingStart.current = current.start
@@ -234,9 +233,9 @@ export function ScenesView({ projectId }: { projectId?: string }) {
   const onDuration = useCallback(() => {
     const api = apiRef.current
     if (api && pendingStart.current !== null) {
-      api.seek(pendingStart.current)
+      const t = pendingStart.current
       pendingStart.current = null
-      api.play()
+      api.playFrom(t)
     }
   }, [])
 
@@ -335,6 +334,9 @@ export function ScenesView({ projectId }: { projectId?: string }) {
   )
   const patchFreeze = (id: string, patch: Partial<Freeze>) => writeFreezes(freezes.map((f) => (f.id === id ? { ...f, ...patch } : f)), true)
   const editFreeze = freezes.find((f) => f.id === editFreezeId) ?? null
+  /** nächstes Standbild in der Nähe (±3 s), wenn man gerade knapp daneben steht */
+  const [nearFreezeId, setNearFreezeId] = useState<string | null>(null)
+  const nearFreeze = drawMode && !editFreeze ? (freezes.find((f) => f.id === nearFreezeId) ?? null) : null
   const selShapeObj = editFreeze?.shapes.find((x) => x.id === selShape) ?? null
   const patchShape = (patch: Partial<Shape>) => {
     if (!editFreeze || !selShapeObj) return
@@ -404,6 +406,9 @@ export function ScenesView({ projectId }: { projectId?: string }) {
             setEditFreezeId(near?.id ?? null)
             setSelShape(null)
           }
+          let close: Freeze | null = null
+          if (!near) for (const f of list) if (Math.abs(f.time - t) < 3 && (!close || Math.abs(f.time - t) < Math.abs(close.time - t))) close = f
+          setNearFreezeId(close?.id ?? null)
         }
         // zurückgespult: Standbilder dahinter wieder scharf schalten
         if (t < passed.current - 0.2) passed.current = -1
@@ -425,8 +430,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
   const step = (d: 1 | -1) => setQi((i) => (i === null ? i : Math.max(0, Math.min(queue.length - 1, i + d))))
   const replay = () => {
     if (!current || !apiRef.current) return
-    apiRef.current.seek(current.start)
-    apiRef.current.play()
+    apiRef.current.playFrom(current.start)
   }
 
   // I / O: Anfang / Ende der laufenden Szene auf die aktuelle Position setzen
@@ -843,7 +847,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                 const playing = freezes.find((f) => f.id === activeFreeze)
                 const editing = drawMode && !playing
                 const shown = editing ? editFreeze : playing
-                const caption = shown?.caption || current.tag.comment
+                const caption = current.tag.comment
                 if (!editing && !shown && !caption) return null
                 return (
                   <>
@@ -859,12 +863,24 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                       selectedId={selShape}
                       onSelect={setSelShape}
                       onChange={onShapes}
-                      hint={
-                        editFreeze
-                          ? undefined
-                          : 'Zeichne direkt ins Bild – an dieser Stelle entsteht ein Standbild. Mit ←/→ oder der Leiste unten die Stelle wählen.'
-                      }
+                      hint={editFreeze || nearFreeze ? undefined : 'Zeichne direkt ins Bild – an dieser Stelle entsteht ein Standbild. Die Stelle wählst du mit der Leiste unten oder mit , und . (Bild für Bild).'}
                     />
+                    {editing && !editFreeze && nearFreeze && (
+                      <div className="draw-jump" onClick={(e) => e.stopPropagation()}>
+                        <span>
+                          Hier ist kein Standbild. Zeichnest du jetzt, entsteht ein <strong>neues</strong> Standbild.
+                        </span>
+                        <button
+                          className="btn primary small"
+                          onClick={() => {
+                            apiRef.current?.pause()
+                            apiRef.current?.seek(nearFreeze.time)
+                          }}
+                        >
+                          Zu Standbild {freezes.indexOf(nearFreeze) + 1} ({fmtTime(nearFreeze.time, true)})
+                        </button>
+                      </div>
+                    )}
                     {!editing && shown && (
                       <button className="freeze-pill" onClick={() => endFreeze(true)} title="Weiter abspielen">
                         <Icon name="pause" size={12} /> Standbild · weiter
@@ -1746,12 +1762,6 @@ function DrawPanel({
                       />
                       <span className="muted">s</span>
                     </label>
-                    <input
-                      className="dp-input"
-                      value={f.caption ?? ''}
-                      onChange={(e) => onPatchFreeze(f.id, { caption: e.target.value })}
-                      placeholder="Text nur für dieses Standbild (optional)"
-                    />
                     <button className="link small danger-link" onClick={() => onDeleteFreeze(f.id)}>
                       Standbild löschen
                     </button>

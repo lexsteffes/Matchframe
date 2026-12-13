@@ -11,6 +11,8 @@ export interface PlayerApi {
   getDuration(): number
   isPaused(): boolean
   seek(t: number): void
+  /** springen und erst abspielen, wenn das Bild dort bereit ist (ruckelfreier Start) */
+  playFrom(t: number): void
   /** Für Ziehen/Scrubben: springt flüssig, ohne Sprünge zu stauen (nächster Sprung erst nach dem vorherigen). */
   scrub(t: number): void
   play(): void
@@ -59,7 +61,11 @@ export function VideoPlayer({
   useEffect(() => {
     let raf = 0
     const tick = () => {
-      if (video.current) setTime(video.current.currentTime)
+      if (video.current) {
+        const t = video.current.currentTime
+        // nur neu zeichnen, wenn sich die Anzeige sichtbar ändert (schont Safari)
+        setTime((old) => (Math.abs(old - t) >= 0.05 || (t === 0 && old !== 0) ? t : old))
+      }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
@@ -109,6 +115,22 @@ export function VideoPlayer({
           v.addEventListener('seeked', go, { once: true })
         }
         go()
+      },
+      playFrom: (t: number) => {
+        const v = video.current
+        if (!v) return
+        v.pause()
+        const target = Math.max(0, Math.min(v.duration || 0, t))
+        if (Math.abs(v.currentTime - target) < 0.01 && !v.seeking) {
+          v.play().catch(() => {})
+          return
+        }
+        const go = () => {
+          v.removeEventListener('seeked', go)
+          if (Math.abs(v.currentTime - target) < 0.5) v.play().catch(() => {})
+        }
+        v.addEventListener('seeked', go)
+        v.currentTime = target
       },
       play: () => void video.current?.play().catch(() => {}),
       pause: () => video.current?.pause(),

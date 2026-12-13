@@ -5,52 +5,47 @@ const items: { href: string; label: string; icon: string; match: (r: Route) => b
   { href: '#/projekte', label: 'Projekte', icon: 'projects', match: (r) => r.name === 'projekte' || r.name === 'projekt' },
   { href: '#/boards', label: 'Tagging-Boards', icon: 'boards', match: (r) => r.name === 'boards' },
   { href: '#/szenen', label: 'Szenen', icon: 'scenes', match: (r) => r.name === 'szenen' },
-  { href: '#/editor', label: 'Clip-Editor', icon: 'editor', match: (r) => r.name === 'bald' && r.what === 'editor', soon: 'M4' },
-  { href: '#/export', label: 'Export', icon: 'export', match: (r) => r.name === 'bald' && r.what === 'export', soon: 'M5' },
+  { href: '#/export', label: 'Export (kommt bald)', icon: 'export', match: (r) => r.name === 'bald' && r.what === 'export', soon: 'M5' },
   { href: '#/kader', label: 'Kader', icon: 'squad', match: (r) => r.name === 'kader' },
 ]
 
+/** Schmale Symbolleiste – Namen erscheinen beim Darüberfahren. */
 export function Sidebar({ route, account, onDisconnect }: { route: Route; account: string | null; onDisconnect: () => void }) {
   return (
-    <nav className="sidebar" aria-label="Hauptnavigation">
-      <a href="#/projekte" className="brand">
+    <nav className="sidebar rail" aria-label="Hauptnavigation">
+      <a href="#/projekte" className="brand" data-tip="Matchframe" aria-label="Matchframe">
         <Logo />
-        <span>Matchframe</span>
       </a>
       <ul className="nav">
         {items.map((it) => {
           const active = it.match(route)
           return (
             <li key={it.href}>
-              <a href={it.href} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>
+              <a href={it.href} className={(active ? 'active ' : '') + (it.soon ? 'is-soon' : '')} aria-current={active ? 'page' : undefined} data-tip={it.label} aria-label={it.label}>
                 <Icon name={it.icon} />
-                <span>{it.label}</span>
-                {it.soon && <span className="soon">{it.soon}</span>}
               </a>
             </li>
           )
         })}
       </ul>
-      <div className="sidebar-foot">
-        <div className="conn">
-          <span className="dot" />
-          <div>
-            <div className="conn-title">Dropbox verbunden</div>
-            {account && <div className="conn-sub">{account}</div>}
-          </div>
-        </div>
-        <div className="foot-links">
-          <a href="#/speicher" className={route.name === 'speicher' ? 'active' : undefined}>
-            Lokale Videos
+      <ul className="nav rail-foot">
+        <li>
+          <a href="#/speicher" className={route.name === 'speicher' ? 'active' : undefined} data-tip="Lokale Videos" aria-label="Lokale Videos">
+            <Icon name="video" />
           </a>
-          <a href="#/technik" className={route.name === 'technik' ? 'active' : undefined}>
-            Technik-Test
+        </li>
+        <li>
+          <a href="#/technik" className={route.name === 'technik' ? 'active' : undefined} data-tip="Technik-Test" aria-label="Technik-Test">
+            <Icon name="settings" />
           </a>
-          <button className="link" onClick={onDisconnect}>
-            Abmelden
+        </li>
+        <li>
+          <button className="rail-btn" onClick={() => window.confirm('Von Dropbox abmelden?') && onDisconnect()} data-tip={`Dropbox verbunden${account ? ' – ' + account : ''} · Abmelden`} aria-label="Dropbox abmelden">
+            <Icon name="dropbox" />
+            <span className="dot rail-dot" />
           </button>
-        </div>
-      </div>
+        </li>
+      </ul>
     </nav>
   )
 }

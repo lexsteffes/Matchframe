@@ -450,7 +450,7 @@ body.mf-focus .sidebar { display: none; }
 .flip { transform: rotate(180deg); color: var(--muted); }
 .down { transform: rotate(-90deg); color: var(--muted); }
 .scenes { height: 100vh; display: flex; flex-direction: column; min-height: 0; }
-.scenes-head { display: flex; align-items: center; gap: 20px; padding: 14px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.scenes-head { display: flex; align-items: center; gap: 20px; padding: 10px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .scenes-title { flex: 1; min-width: 220px; }
 .scenes-title h1 { margin: 0; font-size: 22px; }
 .scenes-title p { margin: 2px 0 0; font-size: 13px; }
@@ -599,3 +599,23 @@ body.mf-focus .sidebar { display: none; }
 .scenes.drawing .scenes-side { flex-basis: 300px; }
 @media (min-width: 1700px) { .scenes.drawing .scenes-side { flex-basis: 340px; } }
 .draw-bar .auto-next { white-space: nowrap; }
+
+/* Schmale Symbolleiste */
+.sidebar.rail { width: 64px; padding: 16px 10px; gap: 22px; align-items: center; overflow: visible; z-index: 40; }
+.sidebar.rail .brand { padding: 0; width: 40px; height: 40px; display: grid; place-items: center; }
+.sidebar.rail .nav { align-items: center; gap: 4px; }
+.sidebar.rail .nav a, .rail-btn { width: 44px; height: 44px; padding: 0; justify-content: center; display: grid; place-items: center; border-radius: 11px; position: relative; color: var(--muted); }
+.rail-btn { border: 0; background: none; cursor: pointer; }
+.rail-btn:hover { background: #1a1f23; color: var(--text); }
+.sidebar.rail .nav a.is-soon { opacity: 0.55; }
+.sidebar.rail .nav a.active { box-shadow: inset 3px 0 0 var(--accent); }
+.rail-foot { margin-top: auto !important; }
+.rail-dot { position: absolute; right: 9px; bottom: 9px; width: 8px; height: 8px; box-shadow: 0 0 0 2px #13171a; }
+[data-tip] { position: relative; }
+.sidebar.rail [data-tip]:hover::after {
+  content: attr(data-tip); position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%);
+  white-space: nowrap; padding: 6px 10px; border-radius: 8px; background: #22292e; border: 1px solid var(--line-2);
+  color: var(--text); font-size: 12.5px; font-weight: 600; box-shadow: 0 8px 20px rgba(0,0,0,0.45); pointer-events: none; z-index: 60;
+}
+@media (max-width: 900px) { .sidebar.rail { width: auto; flex-direction: row; } .rail-foot { margin: 0 0 0 auto !important; flex-direction: row !important; } }
+.draw-jump { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: 12px; background: rgba(15, 18, 20, 0.92); border: 1px solid var(--line-2); font-size: 13px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5); pointer-events: auto; cursor: default; max-width: 92%; }
