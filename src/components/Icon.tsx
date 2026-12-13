@@ -14,6 +14,7 @@ const paths: Record<string, string> = {
   lineTool: 'M5 17l5-8 5 5 4-8',
   area: 'M4 9l7-5 9 6-3 10H7z',
   spot: 'M12 4v9M5 17a7 2.6 0 1 0 14 0a7 2.6 0 1 0-14 0',
+  path: 'M4 19l4-7 5 3 4-8M17 7l-3.6.6M17 7l.6 3.6',
   ring: 'M3 15a9 3.6 0 1 0 18 0a9 3.6 0 1 0-18 0M12 5.5a2 2 0 1 0 0 .01M12 8.5v4',
   text: 'M5 6h14M12 6v13M9 19h6',
   free: 'M3 17c3-6 5-9 7-6s1 7 4 6 4-8 7-9',

@@ -4,7 +4,8 @@ import { Modal } from '../components/Modal'
 import { DrawingCanvas, type ArrowStyle, type Tool } from '../components/DrawingCanvas'
 import { DEFAULT_FREEZE, DRAW_COLORS, TEXT_SIZES, type CaptionPos, type Freeze, type Shape } from '../lib/drawing'
 import { VideoPlayer, type PlayerApi } from '../components/VideoPlayer'
-import { fastExportClip, fastExportSupported } from '../lib/fastExporter'
+import { fastExportSupported } from '../lib/fastExporter'
+import { ExportCancelled, exportVideo } from '../lib/compile'
 import { fmtDate, fmtTime } from '../lib/format'
 import { deletePlaylist, listPlaylists, newPlaylist, savePlaylist, type Playlist, type PlaylistItem } from '../lib/playlists'
 import { listProjects, loadSquad, newId, saveProject, type Player, type Project, type Tag } from '../lib/store'
@@ -27,6 +28,7 @@ const matchName = (p: Project) => `${p.home} – ${p.away}`
 const TOOLS: { id: Tool; icon: string; title: string }[] = [
   { id: 'select', icon: 'cursor', title: 'Auswählen & verschieben' },
   { id: 'arrow', icon: 'arrowTool', title: 'Pfeil (ziehen)' },
+  { id: 'path', icon: 'path', title: 'Laufweg mit Ecken (Punkte klicken, Doppelklick oder Enter beendet – Pfeilspitze am Ende)' },
   { id: 'line', icon: 'lineTool', title: 'Linie/Kette zwischen Spielern (klicken, Doppelklick beendet)' },
   { id: 'area', icon: 'area', title: 'Fläche (Punkte klicken, am Startpunkt schließen)' },
   { id: 'spot', icon: 'spot', title: 'Spieler hervorheben – Lichtkegel (auf die Füße klicken, ziehen = Größe)' },
@@ -354,7 +356,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
         undo()
         return
       }
-      // Werkzeuge per Zifferntaste 1–8
+      // Werkzeuge per Zifferntaste 1–9
       const n = /^Digit([1-9])$/.exec(e.code)
       if (n && !e.metaKey && !e.ctrlKey && !e.altKey && TOOLS[Number(n[1]) - 1]) {
         e.preventDefault()
@@ -465,33 +467,58 @@ export function ScenesView({ projectId }: { projectId?: string }) {
 
   // ---------- Herunterladen ----------
   const [download, setDownload] = useState<DownloadJob | null>(null)
-  const cancelDownload = useRef(false)
-  const startDownload = async (clips: Clip[]) => {
+  const [dlAsk, setDlAsk] = useState<{ clips: Clip[]; title: string } | null>(null)
+  const abortDownload = useRef<AbortController | null>(null)
+  const askDownload = (clips: Clip[], title?: string) => {
+    if (!clips.length) return
     if (!fastExportSupported()) {
       setNotice('Dieser Browser kann keine Videos erzeugen (WebCodecs fehlt).')
       return
     }
-    cancelDownload.current = false
-    const items: DownloadItem[] = clips.map((c) => ({ key: c.key + (c.itemId ?? ''), label: `${c.tag.name} · ${matchName(c.project)} · ${fmtTime(c.start)}`, status: 'wait', progress: 0 }))
-    setDownload({ items, running: true })
+    const names = [...new Set(clips.map((c) => c.tag.name))]
+    setDlAsk({ clips, title: title ?? (names.length === 1 ? names[0] : 'Szenen') })
+  }
+  const startDownload = async (clips: Clip[], o: DownloadOpts, title: string) => {
+    setDlAsk(null)
+    const ac = new AbortController()
+    abortDownload.current = ac
+    const toExport = (c: Clip) => ({ start: c.start, end: c.end, freezes: c.tag.freezes, caption: c.tag.comment, captionPos: c.tag.commentPos })
+    const together = o.together && clips.length > 1
+    const items: DownloadItem[] = together
+      ? [{ key: 'all', label: `${title} · ${clips.length} Szenen in einem Video`, status: 'wait', progress: 0 }]
+      : clips.map((c) => ({ key: c.key + (c.itemId ?? ''), label: `${c.tag.name} · ${matchName(c.project)} · ${fmtTime(c.start)}`, status: 'wait', progress: 0 }))
+    setDownload({ items, running: true, together, draw: o.draw })
     const patch = (i: number, p: Partial<DownloadItem>) =>
       setDownload((d) => (d ? { ...d, items: d.items.map((it, j) => (j === i ? { ...it, ...p } : it)) } : d))
-    const used = new Map<string, number>()
-    for (let i = 0; i < clips.length; i++) {
-      if (cancelDownload.current) break
-      const c = clips[i]
+    const suffix = o.draw ? '' : ' (ohne Zeichnungen)'
+    const run = async (i: number, list: Clip[], name: string) => {
       patch(i, { status: 'run' })
       try {
-        const source = await resolveExportSource(c.project)
-        const r = await fastExportClip({ source, start: c.start, end: c.end, shapes: [], maxHeight: 1080, onProgress: (f) => patch(i, { progress: f }) })
-        let name = clipFileName(c)
+        const sources = new Map<string, string | File>()
+        for (const c of list) if (!sources.has(c.project.id)) sources.set(c.project.id, await resolveExportSource(c.project))
+        const r = await exportVideo(
+          list.map((c) => ({ source: sources.get(c.project.id)!, ...toExport(c) })),
+          { draw: o.draw, maxHeight: 1080, signal: ac.signal, onProgress: (f) => patch(i, { progress: f }) },
+        )
+        saveBlob(r.blob, name)
+        patch(i, { status: 'done', progress: 1, error: r.noAudio ? 'Ohne Ton gespeichert (Ton konnte nicht übernommen werden).' : undefined })
+      } catch (e) {
+        patch(i, e instanceof ExportCancelled ? { status: 'error', error: 'Abgebrochen' } : { status: 'error', error: (e as Error).message })
+      }
+    }
+    if (together) await run(0, clips, compileFileName(clips, title, suffix))
+    else {
+      const used = new Map<string, number>()
+      for (let i = 0; i < clips.length; i++) {
+        if (ac.signal.aborted) {
+          patch(i, { status: 'error', error: 'Abgebrochen' })
+          continue
+        }
+        let name = clipFileName(clips[i]).replace(/\.mp4$/, suffix + '.mp4')
         const n = (used.get(name) ?? 0) + 1
         used.set(name, n)
         if (n > 1) name = name.replace(/\.mp4$/, ` (${n}).mp4`)
-        saveBlob(r.blob, name)
-        patch(i, { status: 'done', progress: 1 })
-      } catch (e) {
-        patch(i, { status: 'error', error: (e as Error).message })
+        await run(i, [clips[i]], name)
       }
     }
     setDownload((d) => (d ? { ...d, running: false } : d))
@@ -728,7 +755,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                   ))}
                 </div>
               )}
-              {(tool === 'line' || tool === 'area' || selShapeObj?.t === 'line' || selShapeObj?.t === 'area') && (
+              {(tool === 'line' || tool === 'path' || tool === 'area' || selShapeObj?.t === 'line' || selShapeObj?.t === 'area') && (
                 <label className="auto-next" title="Linie bzw. Rand der Fläche gestrichelt">
                   <input
                     type="checkbox"
@@ -1083,7 +1110,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                     const order = groups.flatMap((g) => g.clips)
                     const picked = order.filter((c) => selected.has(c.key))
                     for (const k of selected) if (!picked.some((c) => c.key === k) && clipByKey.has(k)) picked.push(clipByKey.get(k)!)
-                    startDownload(picked)
+                    askDownload(picked)
                   }}
                 />
               )}
@@ -1142,7 +1169,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                 const target = clips[index]
                 playQueue(playable, target ? playable.indexOf(target) : 0, !single)
               }}
-              onDownload={() => startDownload(listClips(openList).filter((c): c is Clip => !!c))}
+              onDownload={() => askDownload(listClips(openList).filter((c): c is Clip => !!c), openList.name)}
               onDelete={() => {
                 deletePlaylist(openList.id).catch(() => setNotice('Playlist konnte nicht gelöscht werden.'))
                 clearTimeout(saveTimers.current.get(openList.id))
@@ -1163,12 +1190,21 @@ export function ScenesView({ projectId }: { projectId?: string }) {
         </div>
       )}
 
+      {dlAsk && (
+        <DownloadOptionsDialog
+          clips={dlAsk.clips}
+          title={dlAsk.title}
+          onClose={() => setDlAsk(null)}
+          onStart={(o) => startDownload(dlAsk.clips, o, dlAsk.title)}
+        />
+      )}
+
       {download && (
         <DownloadDialog
           job={download}
-          onCancel={() => (cancelDownload.current = true)}
+          onCancel={() => abortDownload.current?.abort()}
           onClose={() => {
-            cancelDownload.current = true
+            abortDownload.current?.abort()
             setDownload(null)
           }}
         />
@@ -1369,6 +1405,72 @@ interface DownloadItem {
 interface DownloadJob {
   items: DownloadItem[]
   running: boolean
+  together: boolean
+  draw: boolean
+}
+interface DownloadOpts {
+  together: boolean
+  draw: boolean
+}
+
+function compileFileName(clips: Clip[], title: string, suffix: string): string {
+  const games = new Set(clips.map((c) => c.project.id))
+  const p = clips[0].project
+  const head = games.size === 1 ? `${p.date} ${p.home} - ${p.away}` : `${new Date().toISOString().slice(0, 10)} Matchframe`
+  return `${head} ${title} (${clips.length} Szenen)${suffix}.mp4`.replace(/[\\/:*?"<>|]/g, '-')
+}
+
+function DownloadOptionsDialog({ clips, title, onClose, onStart }: { clips: Clip[]; title: string; onClose: () => void; onStart: (o: DownloadOpts) => void }) {
+  const [o, setO] = useState<DownloadOpts>(() => {
+    try {
+      return { together: true, draw: true, ...JSON.parse(localStorage.getItem('mf.exportOpts') ?? '{}') }
+    } catch {
+      return { together: true, draw: true }
+    }
+  })
+  const drawn = clips.filter((c) => c.tag.freezes?.length || c.tag.comment?.trim()).length
+  const total = clips.reduce((s, c) => s + (c.end - c.start) + (o.draw ? (c.tag.freezes ?? []).filter((f) => f.time >= c.start - 0.05 && f.time < c.end).reduce((a, f) => a + f.duration, 0) : 0), 0)
+  const go = () => {
+    localStorage.setItem('mf.exportOpts', JSON.stringify(o))
+    onStart(o)
+  }
+  return (
+    <Modal title={`${clips.length === 1 ? 'Szene' : `${clips.length} Szenen`} herunterladen`} onClose={onClose} width={500}>
+      {clips.length > 1 && (
+        <div className="choice-group" role="radiogroup" aria-label="Als ein Video oder einzeln">
+          <button role="radio" aria-checked={o.together} className={'choice' + (o.together ? ' on' : '')} onClick={() => setO({ ...o, together: true })}>
+            <strong>Ein Video</strong>
+            <span>Alle {clips.length} Szenen direkt hintereinander in einer Datei</span>
+          </button>
+          <button role="radio" aria-checked={!o.together} className={'choice' + (!o.together ? ' on' : '')} onClick={() => setO({ ...o, together: false })}>
+            <strong>Einzelne Dateien</strong>
+            <span>Eine MP4-Datei pro Szene</span>
+          </button>
+        </div>
+      )}
+      <div className="choice-group" role="radiogroup" aria-label="Mit oder ohne Zeichnungen">
+        <button role="radio" aria-checked={o.draw} className={'choice' + (o.draw ? ' on' : '')} onClick={() => setO({ ...o, draw: true })}>
+          <strong>Mit Zeichnungen & Kommentar</strong>
+          <span>{drawn ? `Standbilder halten an wie beim Abspielen (${drawn} von ${clips.length} mit Zeichnung/Kommentar)` : 'Keine der Szenen hat bisher Zeichnungen oder Kommentar'}</span>
+        </button>
+        <button role="radio" aria-checked={!o.draw} className={'choice' + (!o.draw ? ' on' : '')} onClick={() => setO({ ...o, draw: false })}>
+          <strong>Ohne</strong>
+          <span>Nur das Video, wie aufgenommen</span>
+        </button>
+      </div>
+      <p className="hint">
+        {o.together && clips.length > 1 ? `„${title}“ · ` : ''}Länge insgesamt {fmtTime(total)} · wird in deinen Downloads-Ordner gespeichert.
+      </p>
+      <div className="form-actions">
+        <button className="btn ghost" onClick={onClose}>
+          Abbrechen
+        </button>
+        <button className="btn primary" onClick={go} autoFocus>
+          <Icon name="export" size={15} /> Herunterladen
+        </button>
+      </div>
+    </Modal>
+  )
 }
 
 function clipFileName(c: Clip): string {
@@ -1392,8 +1494,10 @@ function DownloadDialog({ job, onCancel, onClose }: { job: DownloadJob; onCancel
   return (
     <Modal title="Szenen herunterladen" onClose={onClose} width={520}>
       <p className="hint">
-        Jede Szene wird als eigene MP4-Datei in deinen Downloads-Ordner gespeichert ({done} von {job.items.length} fertig). Fragt Safari, ob mehrere
-        Downloads erlaubt sind, bitte „Erlauben“ wählen.
+        {job.together
+          ? 'Die Szenen werden zu einem Video zusammengefügt und in deinen Downloads-Ordner gespeichert. Das dauert etwa so lange wie das Video selbst – bitte das Fenster offen lassen.'
+          : `Jede Szene wird als eigene MP4-Datei in deinen Downloads-Ordner gespeichert (${done} von ${job.items.length} fertig). Fragt Safari, ob mehrere Downloads erlaubt sind, bitte „Erlauben“ wählen.`}
+        {job.draw ? '' : ' Ohne Zeichnungen und Kommentar.'}
       </p>
       <ul className="dl-list">
         {job.items.map((it) => (
@@ -1416,7 +1520,7 @@ function DownloadDialog({ job, onCancel, onClose }: { job: DownloadJob; onCancel
       <div className="form-actions">
         {job.running ? (
           <button className="btn ghost" onClick={onCancel}>
-            Nach dieser Szene abbrechen
+            Abbrechen
           </button>
         ) : (
           <button className="btn primary" onClick={onClose}>
@@ -1485,7 +1589,7 @@ function AddBar({
       <button className="link small" onClick={onClear}>
         Aufheben
       </button>
-      <button className="btn ghost small push" onClick={onDownload} title="Ausgewählte Szenen als einzelne MP4-Dateien herunterladen">
+      <button className="btn ghost small push" onClick={onDownload} title="Ausgewählte Szenen herunterladen – als ein Video oder einzeln">
         <Icon name="export" size={14} /> Herunterladen
       </button>
       <button className="btn primary small" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -1558,7 +1662,7 @@ function PlaylistDetail({
         <button className="icon-btn push" onClick={() => setConfirm(true)} aria-label="Playlist löschen" title="Playlist löschen">
           <Icon name="trash" size={16} />
         </button>
-        <button className="icon-btn" onClick={onDownload} disabled={!clips.some(Boolean)} aria-label="Alle Szenen herunterladen" title="Alle Szenen als einzelne MP4-Dateien herunterladen">
+        <button className="icon-btn" onClick={onDownload} disabled={!clips.some(Boolean)} aria-label="Alle Szenen herunterladen" title="Playlist herunterladen – als ein Video oder einzeln">
           <Icon name="export" size={16} />
         </button>
         <button className="btn primary small" disabled={!clips.some(Boolean)} onClick={() => onPlay(0)}>
@@ -1870,7 +1974,7 @@ function DrawPanel({
 
         <section className="dp-sec">
           <p className="hint">
-            Tipps: Mit Auswählen (Pfeil-Cursor) Zeichnungen verschieben. Linie und Fläche: Punkte nacheinander anklicken, Doppelklick oder Enter beendet. Tasten 1–8 wählen das Werkzeug, ⌘Z macht
+            Tipps: Mit Auswählen (Pfeil-Cursor) Zeichnungen verschieben. Linie und Fläche: Punkte nacheinander anklicken, Doppelklick oder Enter beendet. Tasten 1–9 wählen das Werkzeug, ⌘Z macht
             rückgängig. Die Standbild-Punkte (◆) in der Leiste unter dem Video springen zum Standbild.
           </p>
         </section>

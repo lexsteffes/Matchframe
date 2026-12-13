@@ -20,6 +20,8 @@ export interface LineShape extends Base {
   t: 'line'
   pts: Pt[]
   dashed?: boolean
+  /** Laufweg: Pfeilspitze am letzten Punkt, keine Spieler-Punkte */
+  arrow?: boolean
 }
 export interface AreaShape extends Base {
   t: 'area'
@@ -149,6 +151,7 @@ function drawArrow(ctx: Ctx2D, a: ArrowShape, w: number, h: number, s: number) {
 
 function drawLine(ctx: Ctx2D, l: LineShape, w: number, h: number, s: number) {
   if (l.pts.length === 0) return
+  if (l.arrow) return drawPath(ctx, l, w, h, s)
   ctx.strokeStyle = l.color
   ctx.lineWidth = 4 * s
   if (l.dashed) ctx.setLineDash([12 * s, 9 * s])
@@ -165,6 +168,34 @@ function drawLine(ctx: Ctx2D, l: LineShape, w: number, h: number, s: number) {
     ctx.lineWidth = 3 * s
     ctx.stroke()
   }
+}
+
+/** Laufweg über mehrere Punkte mit Pfeilspitze am Ende */
+function drawPath(ctx: Ctx2D, l: LineShape, w: number, h: number, s: number) {
+  const pts = l.pts.map((p) => [X(p, w), Y(p, h)] as [number, number])
+  if (pts.length < 2) return
+  const [bx, by] = pts[pts.length - 1]
+  const [px, py] = pts[pts.length - 2]
+  const ang = Math.atan2(by - py, bx - px)
+  const head = 22 * s
+  const endX = bx - Math.cos(ang) * head * 0.7
+  const endY = by - Math.sin(ang) * head * 0.7
+  ctx.strokeStyle = l.color
+  ctx.fillStyle = l.color
+  ctx.lineWidth = 6 * s
+  if (l.dashed) ctx.setLineDash([14 * s, 11 * s])
+  ctx.beginPath()
+  ctx.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < pts.length - 1; i++) ctx.lineTo(pts[i][0], pts[i][1])
+  ctx.lineTo(endX, endY)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.beginPath()
+  ctx.moveTo(bx, by)
+  ctx.lineTo(bx - head * Math.cos(ang - 0.42), by - head * Math.sin(ang - 0.42))
+  ctx.lineTo(bx - head * Math.cos(ang + 0.42), by - head * Math.sin(ang + 0.42))
+  ctx.closePath()
+  ctx.fill()
 }
 
 function drawArea(ctx: Ctx2D, a: AreaShape, w: number, h: number, s: number) {

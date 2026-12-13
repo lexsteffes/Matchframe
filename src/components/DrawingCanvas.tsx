@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { defaultCurve, drawCaption, drawShapes, handlesOf, hitShape, moveShape, setHandle, type CaptionPos, type Pt, type Shape } from '../lib/drawing'
 import { newId } from '../lib/store'
 
-export type Tool = 'select' | 'arrow' | 'line' | 'area' | 'spot' | 'ring' | 'text' | 'free'
+export type Tool = 'select' | 'arrow' | 'path' | 'line' | 'area' | 'spot' | 'ring' | 'text' | 'free'
 export type ArrowStyle = 'straight' | 'dashed' | 'curved'
 
 /**
@@ -181,6 +181,7 @@ export function DrawingCanvas({
         onSelect?.(id)
         break
       }
+      case 'path':
       case 'line':
       case 'area': {
         if (draft && (draft.t === 'line' || draft.t === 'area')) {
@@ -191,7 +192,8 @@ export function DrawingCanvas({
             return
           }
           setDraft({ ...draft, pts: [...draft.pts, p] })
-        } else setDraft({ id, t: tool, pts: [p], color, dashed: dashed || undefined })
+        } else if (tool === 'area') setDraft({ id, t: 'area', pts: [p], color, dashed: dashed || undefined })
+        else setDraft({ id, t: 'line', pts: [p], color, dashed: dashed || undefined, arrow: tool === 'path' || undefined })
         break
       }
     }
