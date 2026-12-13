@@ -484,13 +484,13 @@ export function ScenesView({ projectId }: { projectId?: string }) {
     abortDownload.current = ac
     const toExport = (c: Clip) => ({ start: c.start, end: c.end, freezes: c.tag.freezes, caption: c.tag.comment, captionPos: c.tag.commentPos })
     const together = o.together && clips.length > 1
-    const items: DownloadItem[] = together
+    const items: DownloadItem[] = together || clips.length === 1
       ? [{ key: 'all', label: `${title} · ${clips.length} Szenen in einem Video`, status: 'wait', progress: 0 }]
       : clips.map((c) => ({ key: c.key + (c.itemId ?? ''), label: `${c.tag.name} · ${matchName(c.project)} · ${fmtTime(c.start)}`, status: 'wait', progress: 0 }))
     setDownload({ items, running: true, together, draw: o.draw })
     const patch = (i: number, p: Partial<DownloadItem>) =>
       setDownload((d) => (d ? { ...d, items: d.items.map((it, j) => (j === i ? { ...it, ...p } : it)) } : d))
-    const suffix = o.draw ? '' : ' (ohne Zeichnungen)'
+    const base = safeName(o.name) || 'Szenen'
     const run = async (i: number, list: Clip[], name: string) => {
       patch(i, { status: 'run' })
       try {
@@ -506,19 +506,14 @@ export function ScenesView({ projectId }: { projectId?: string }) {
         patch(i, e instanceof ExportCancelled ? { status: 'error', error: 'Abgebrochen' } : { status: 'error', error: (e as Error).message })
       }
     }
-    if (together) await run(0, clips, compileFileName(clips, title, suffix))
+    if (together || clips.length === 1) await run(0, clips, base + '.mp4')
     else {
-      const used = new Map<string, number>()
       for (let i = 0; i < clips.length; i++) {
         if (ac.signal.aborted) {
           patch(i, { status: 'error', error: 'Abgebrochen' })
           continue
         }
-        let name = clipFileName(clips[i]).replace(/\.mp4$/, suffix + '.mp4')
-        const n = (used.get(name) ?? 0) + 1
-        used.set(name, n)
-        if (n > 1) name = name.replace(/\.mp4$/, ` (${n}).mp4`)
-        await run(i, [clips[i]], name)
+        await run(i, [clips[i]], `${base} ${String(i + 1).padStart(clips.length >= 10 ? 2 : 1, '0')}.mp4`)
       }
     }
     setDownload((d) => (d ? { ...d, running: false } : d))
@@ -1411,28 +1406,40 @@ interface DownloadJob {
 interface DownloadOpts {
   together: boolean
   draw: boolean
+  /** Dateiname ohne .mp4 (bei einzelnen Dateien mit Nummer dahinter) */
+  name: string
 }
 
-function compileFileName(clips: Clip[], title: string, suffix: string): string {
+/** Vorschlag für den Dateinamen (ohne .mp4) */
+function defaultName(clips: Clip[], title: string, together: boolean, draw: boolean): string {
   const games = new Set(clips.map((c) => c.project.id))
   const p = clips[0].project
-  const head = games.size === 1 ? `${p.date} ${p.home} - ${p.away}` : `${new Date().toISOString().slice(0, 10)} Matchframe`
-  return `${head} ${title} (${clips.length} Szenen)${suffix}.mp4`.replace(/[\\/:*?"<>|]/g, '-')
+  const head = games.size === 1 ? `${p.date} ${p.home} - ${p.away}` : `${new Date().toISOString().slice(0, 10)}`
+  const what = clips.length === 1 ? `${clips[0].tag.name} ${fmtTime(clips[0].start).replace(/:/g, '-')}` : together ? `${title} (${clips.length} Szenen)` : title
+  return safeName(`${head} ${what}${draw ? '' : ' ohne Zeichnungen'}`)
 }
 
+const safeName = (n: string) => n.replace(/\.mp4$/i, '').replace(/[\\/:*?"<>|]/g, '-').trim()
+
 function DownloadOptionsDialog({ clips, title, onClose, onStart }: { clips: Clip[]; title: string; onClose: () => void; onStart: (o: DownloadOpts) => void }) {
-  const [o, setO] = useState<DownloadOpts>(() => {
+  const [o, setO] = useState<Omit<DownloadOpts, 'name'>>(() => {
     try {
-      return { together: true, draw: true, ...JSON.parse(localStorage.getItem('mf.exportOpts') ?? '{}') }
+      const saved = JSON.parse(localStorage.getItem('mf.exportOpts') ?? '{}')
+      return { together: saved.together ?? true, draw: saved.draw ?? true }
     } catch {
       return { together: true, draw: true }
     }
   })
+  const together = o.together || clips.length === 1
+  const suggested = defaultName(clips, title, together, o.draw)
+  // eigener Name bleibt, bis man ihn löscht – sonst folgt er der Auswahl
+  const [custom, setCustom] = useState<string | null>(null)
+  const name = custom ?? suggested
   const drawn = clips.filter((c) => c.tag.freezes?.length || c.tag.comment?.trim()).length
   const total = clips.reduce((s, c) => s + (c.end - c.start) + (o.draw ? (c.tag.freezes ?? []).filter((f) => f.time >= c.start - 0.05 && f.time < c.end).reduce((a, f) => a + f.duration, 0) : 0), 0)
   const go = () => {
     localStorage.setItem('mf.exportOpts', JSON.stringify(o))
-    onStart(o)
+    onStart({ ...o, name })
   }
   return (
     <Modal title={`${clips.length === 1 ? 'Szene' : `${clips.length} Szenen`} herunterladen`} onClose={onClose} width={500}>
@@ -1458,24 +1465,41 @@ function DownloadOptionsDialog({ clips, title, onClose, onStart }: { clips: Clip
           <span>Nur das Video, wie aufgenommen</span>
         </button>
       </div>
+      <label className="dp-label" htmlFor="dl-name">
+        Dateiname
+      </label>
+      <div className="name-field">
+        <input
+          id="dl-name"
+          value={name}
+          onChange={(e) => setCustom(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault() // sonst „klickt“ Enter danach den ersten Knopf im Fortschritts-Fenster
+            if (safeName(name)) go()
+          }}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <span className="muted">{together ? '.mp4' : '+ Nr. 1, 2 … .mp4'}</span>
+      </div>
+      {custom !== null && custom !== suggested && (
+        <button className="link small restore" onClick={() => setCustom(null)}>
+          Vorschlag wiederherstellen
+        </button>
+      )}
       <p className="hint">
-        {o.together && clips.length > 1 ? `„${title}“ · ` : ''}Länge insgesamt {fmtTime(total)} · wird in deinen Downloads-Ordner gespeichert.
+        Länge insgesamt {fmtTime(total)} · wird in deinen Downloads-Ordner gespeichert.
       </p>
       <div className="form-actions">
         <button className="btn ghost" onClick={onClose}>
           Abbrechen
         </button>
-        <button className="btn primary" onClick={go} autoFocus>
+        <button className="btn primary" onClick={go} disabled={!safeName(name)}>
           <Icon name="export" size={15} /> Herunterladen
         </button>
       </div>
     </Modal>
   )
-}
-
-function clipFileName(c: Clip): string {
-  const t = fmtTime(c.start).replace(/:/g, '-')
-  return `${c.project.date} ${c.project.home} - ${c.project.away} ${c.tag.name} ${t}.mp4`.replace(/[\\/:*?"<>|]/g, '-')
 }
 
 function saveBlob(blob: Blob, name: string) {
