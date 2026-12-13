@@ -251,6 +251,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
   const [arrowStyle, setArrowStyle] = useState<ArrowStyle>('straight')
   const [textSize, setTextSize] = useState(1)
   const [textBg, setTextBg] = useState(true)
+  const [lineDashed, setLineDashed] = useState(false)
   const [selShape, setSelShape] = useState<string | null>(null)
   const [editFreezeId, setEditFreezeId] = useState<string | null>(null)
   /** Standbild, das gerade beim Abspielen gezeigt wird */
@@ -718,6 +719,19 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                   ))}
                 </div>
               )}
+              {(tool === 'line' || tool === 'area' || selShapeObj?.t === 'line' || selShapeObj?.t === 'area') && (
+                <label className="auto-next" title="Linie bzw. Rand der Fläche gestrichelt">
+                  <input
+                    type="checkbox"
+                    checked={selShapeObj?.t === 'line' || selShapeObj?.t === 'area' ? !!selShapeObj.dashed : lineDashed}
+                    onChange={(e) => {
+                      setLineDashed(e.target.checked)
+                      if (selShapeObj?.t === 'line' || selShapeObj?.t === 'area') patchShape({ dashed: e.target.checked || undefined })
+                    }}
+                  />{' '}
+                  Gestrichelt
+                </label>
+              )}
               {(tool === 'text' || selShapeObj?.t === 'text') && (
                 <>
                   <div className="seg" title="Textgröße">
@@ -857,6 +871,7 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                       captionPos={current.tag.commentPos ?? 'left'}
                       editable={editing}
                       textStyle={{ size: textSize, bg: textBg }}
+                      dashed={lineDashed}
                       tool={tool}
                       color={color}
                       arrowStyle={arrowStyle}
@@ -1835,7 +1850,7 @@ function DrawPanel({
                 })}
               </div>
             )}
-            {selected.t === 'line' && (
+            {(selected.t === 'line' || selected.t === 'area') && (
               <label className="dp-row small">
                 <input type="checkbox" checked={!!selected.dashed} onChange={(e) => onPatchShape({ dashed: e.target.checked })} /> Gestrichelt
               </label>

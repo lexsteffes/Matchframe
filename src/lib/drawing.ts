@@ -24,6 +24,7 @@ export interface LineShape extends Base {
 export interface AreaShape extends Base {
   t: 'area'
   pts: Pt[]
+  dashed?: boolean
 }
 export interface SpotShape extends Base {
   t: 'spot'
@@ -176,7 +177,9 @@ function drawArea(ctx: Ctx2D, a: AreaShape, w: number, h: number, s: number) {
   ctx.fill()
   ctx.strokeStyle = a.color
   ctx.lineWidth = 3 * s
+  if (a.dashed) ctx.setLineDash([12 * s, 9 * s])
   ctx.stroke()
+  ctx.setLineDash([])
 }
 
 function drawSpot(ctx: Ctx2D, sp: SpotShape, w: number, h: number, s: number) {

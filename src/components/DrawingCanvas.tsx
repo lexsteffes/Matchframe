@@ -22,6 +22,7 @@ export function DrawingCanvas({
   onChange,
   hint,
   textStyle,
+  dashed = false,
 }: {
   shapes: Shape[]
   caption?: string
@@ -37,6 +38,8 @@ export function DrawingCanvas({
   hint?: string
   /** Größe/Hintergrund für neue Texte */
   textStyle?: { size: number; bg: boolean }
+  /** neue Linien/Flächen gestrichelt */
+  dashed?: boolean
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -188,7 +191,7 @@ export function DrawingCanvas({
             return
           }
           setDraft({ ...draft, pts: [...draft.pts, p] })
-        } else setDraft(tool === 'line' ? { id, t: 'line', pts: [p], color } : { id, t: 'area', pts: [p], color })
+        } else setDraft({ id, t: tool, pts: [p], color, dashed: dashed || undefined })
         break
       }
     }
