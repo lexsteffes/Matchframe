@@ -89,14 +89,14 @@ export function VideoPicker({ value, onChange }: { value?: ProjectVideo; onChang
         </div>
       ) : (
         <label className={'btn primary-soft file-input' + (localVideosSupported() ? '' : ' disabled')}>
-          <Icon name="plus" size={16} /> Video vom Mac hinzufügen …
+          <Icon name="plus" size={16} /> Video von diesem Gerät hinzufügen …
           <input type="file" accept="video/*" disabled={!localVideosSupported()} onChange={(e) => e.target.files?.[0] && addFromMac(e.target.files[0])} />
         </label>
       )}
       {error && <div className="alert err">{error}</div>}
 
       <ul className="pick-list" role="listbox" aria-label="Verfügbare Videos">
-        {local && local.length > 0 && <li className="pick-group">Auf diesem Mac</li>}
+        {local && local.length > 0 && <li className="pick-group">Auf diesem Gerät</li>}
         {local?.map((v) =>
           option('local:' + v.id, v.name, v.size, 'video', () => ({ source: 'local', localId: v.id, name: v.name, size: v.size })),
         )}
@@ -109,7 +109,7 @@ export function VideoPicker({ value, onChange }: { value?: ProjectVideo; onChang
             size: v.size ?? 0,
           })),
         )}
-        {local?.length === 0 && remote?.length === 0 && <li className="muted pad">Noch keine Videos. Füge oben ein Video vom Mac hinzu.</li>}
+        {local?.length === 0 && remote?.length === 0 && <li className="muted pad">Noch keine Videos. Füge oben ein Video hinzu.</li>}
         {(local === null || remote === null) && <li className="muted pad">Lade …</li>}
       </ul>
     </div>

@@ -6,6 +6,7 @@ import { VideoPlayer, type PlayerApi } from '../components/VideoPlayer'
 import { listBoards, type Board, type BoardAction, type BoardCategory } from '../lib/boards'
 import * as dbx from '../lib/dropbox'
 import { fmtDate } from '../lib/format'
+import { diagnoseVideo } from '../lib/probe'
 import { getVideoFileFor, importLocalVideo, importLocalVideoFromUrl, localVideosSupported } from '../lib/localVideos'
 import { findDropboxCopy, loadProject, loadSquad, newId, saveProject, type Player, type Project, type Tag } from '../lib/store'
 import { ensureBackups, getBackupStatus, onBackupStatus } from '../lib/videoBackup'
@@ -419,8 +420,16 @@ export function AnalyseView({ projectId }: { projectId: string }) {
               }
               onSourceError={() => {
                 // Abgelaufener Link: einmal neu holen, danach Fehler anzeigen
-                if (!src.startsWith('blob:') && linkRetries.current++ < 1) fetchLink()
-                else setVideoError('Das Video kann nicht abgespielt werden (Format oder Verbindung).')
+                if (!src.startsWith('blob:') && linkRetries.current++ < 1) {
+                  setSrc(null)
+                  fetchLink()
+                }
+                else {
+                  setVideoError('Das Video kann nicht abgespielt werden – prüfe das Format …')
+                  diagnoseVideo(src)
+                    .then((why) => setVideoError('Das Video kann nicht abgespielt werden. ' + why))
+                    .catch(() => setVideoError('Das Video kann nicht abgespielt werden (Format oder Verbindung).'))
+                }
               }}
             />
           )}
