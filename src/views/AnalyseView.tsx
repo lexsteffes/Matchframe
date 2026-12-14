@@ -418,7 +418,7 @@ export function AnalyseView({ projectId }: { projectId: string }) {
                   onSelect={selectTag}
                 />
               }
-              onSourceError={() => {
+              onSourceError={(_, detail) => {
                 // Abgelaufener Link: einmal neu holen, danach Fehler anzeigen
                 if (!src.startsWith('blob:') && linkRetries.current++ < 1) {
                   setSrc(null)
@@ -426,7 +426,7 @@ export function AnalyseView({ projectId }: { projectId: string }) {
                 }
                 else {
                   setVideoError('Das Video kann nicht abgespielt werden – prüfe das Format …')
-                  diagnoseVideo(src)
+                  diagnoseVideo(src, detail)
                     .then((why) => setVideoError('Das Video kann nicht abgespielt werden. ' + why))
                     .catch(() => setVideoError('Das Video kann nicht abgespielt werden (Format oder Verbindung).'))
                 }

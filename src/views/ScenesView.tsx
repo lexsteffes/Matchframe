@@ -7,6 +7,7 @@ import { VideoPlayer, type PlayerApi } from '../components/VideoPlayer'
 import { fastExportSupported } from '../lib/fastExporter'
 import { ExportCancelled, exportVideo } from '../lib/compile'
 import { fmtDate, fmtTime } from '../lib/format'
+import { diagnoseVideo } from '../lib/probe'
 import { deletePlaylist, listPlaylists, newPlaylist, savePlaylist, type Playlist, type PlaylistItem } from '../lib/playlists'
 import { listProjects, loadSquad, newId, saveProject, type Player, type Project, type Tag } from '../lib/store'
 import { forgetVideo, resolveExportSource, resolveVideo, type VideoSource } from '../lib/videoSource'
@@ -951,10 +952,16 @@ export function ScenesView({ projectId }: { projectId?: string }) {
                   />
                 )
               }
-              onSourceError={() => {
+              onSourceError={(_, detail) => {
                 if (current) forgetVideo(current.project)
-                setVideoError('Das Video kann nicht abgespielt werden. Bitte Szene erneut anklicken.')
+                const url = src.url
                 setSrc(null)
+                if (!src.remote) {
+                  setVideoError('Video wird geprüft …')
+                  diagnoseVideo(url, detail).then(setVideoError)
+                } else {
+                  setVideoError('Das Video kann nicht abgespielt werden. Bitte Szene erneut anklicken.')
+                }
               }}
             />
           )}

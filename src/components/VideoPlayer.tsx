@@ -35,7 +35,7 @@ export function VideoPlayer({
 }: {
   src: string
   remote?: boolean
-  onSourceError?: (resumeAt: number) => void
+  onSourceError?: (resumeAt: number, detail?: string) => void
   apiRef?: RefObject<PlayerApi | null>
   onDuration?: (d: number) => void
   /** Inhalt unter der Steuerleiste (z. B. Tag-Timeline), bleibt im Vollbild sichtbar */
@@ -219,7 +219,8 @@ export function VideoPlayer({
           onError={(e) => {
             // Dropbox-Links laufen nach 4 h ab: neuen Link holen und an gleicher Stelle weitermachen
             resumeAt.current = e.currentTarget.currentTime
-            onSourceError?.(resumeAt.current)
+            const err = e.currentTarget.error
+            onSourceError?.(resumeAt.current, err ? `Fehlercode ${err.code}${err.message ? ': ' + err.message : ''}` : undefined)
           }}
         />
         {waiting && <div className="vp-spinner" aria-label="Lädt" />}
