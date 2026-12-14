@@ -3,6 +3,7 @@ import { Icon } from '../components/Icon'
 import { fmtBytes, fmtDate } from '../lib/format'
 import { deleteLocalVideo, lastUsed, listLocalVideos, localVideosSupported, storageEstimate, type LocalVideo } from '../lib/localVideos'
 import { listProjects, listVideos, saveProject, type Project } from '../lib/store'
+import { getBackupStatus, onBackupStatus } from '../lib/videoBackup'
 import { backupVideo } from '../lib/videoSource'
 
 const OLD_DAYS = 28
@@ -23,6 +24,8 @@ export function StorageView() {
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState<{ id: string; progress: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [bs, setBs] = useState(getBackupStatus)
+  useEffect(() => onBackupStatus(setBs), [])
 
   const backup = async (r: Row) => {
     setError(null)
@@ -61,6 +64,10 @@ export function StorageView() {
   useEffect(() => {
     load()
   }, [load])
+  // automatische Sicherung fertig → Liste aktualisieren
+  useEffect(() => {
+    if (!bs.current) load()
+  }, [bs.current, load])
 
   const old = (rows ?? []).filter((r) => r.backed === true && Date.now() - r.used > OLD_DAYS * DAY)
   const oldBytes = old.reduce((s, r) => s + r.v.size, 0)
@@ -147,15 +154,15 @@ export function StorageView() {
                   {r.backed === true ? 'In Dropbox gesichert' : r.backed === false ? 'Nur auf diesem Gerät' : 'Sicherung unbekannt (offline)'}
                 </span>
                 {r.backed === false &&
-                  (uploading?.id === r.v.id ? (
+                  (uploading?.id === r.v.id || bs.current === r.v.name ? (
                     <span className="up-progress" title="Bitte dieses Fenster offen lassen">
                       <span className="bar">
-                        <span style={{ width: `${uploading.progress * 100}%` }} />
+                        <span style={{ width: `${(uploading?.progress ?? bs.progress) * 100}%` }} />
                       </span>
-                      {Math.round(uploading.progress * 100)} %
+                      {Math.round((uploading?.progress ?? bs.progress) * 100)} %
                     </span>
                   ) : (
-                    <button className="btn ghost small" disabled={!!uploading} onClick={() => backup(r)} title="Video nach Dropbox hochladen, damit es auf allen Geräten verfügbar ist">
+                    <button className="btn ghost small" disabled={!!uploading || !!bs.current} onClick={() => backup(r)} title="Video nach Dropbox hochladen, damit es auf allen Geräten verfügbar ist">
                       <Icon name="upload" size={14} /> In Dropbox sichern
                     </button>
                   ))}

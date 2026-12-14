@@ -1,5 +1,6 @@
 import type { Route } from '../lib/router'
 import { useEffect, useState } from 'react'
+import { getBackupStatus, onBackupStatus } from '../lib/videoBackup'
 import { clearLocalData, flush, getSyncStatus, onSyncStatus, type SyncStatus } from '../lib/sync'
 import { Icon, Logo } from './Icon'
 
@@ -11,13 +12,17 @@ function useSyncStatus() {
 
 function SyncBadge() {
   const s = useSyncStatus()
+  const [b, setB] = useState(getBackupStatus)
+  useEffect(() => onBackupStatus(setB), [])
   const n = s.pending
   const changes = `${n} Änderung${n === 1 ? '' : 'en'}`
   const [cls, icon, tip] = !s.online
     ? ['warn', 'cloudOff', n ? `Offline – ${changes} auf diesem Gerät gespeichert. Werden hochgeladen, sobald wieder Internet da ist.` : 'Offline – alles auf diesem Gerät verfügbar. Änderungen werden später hochgeladen.']
     : s.error
       ? ['err', 'cloudUp', `Hochladen nach Dropbox klappt gerade nicht (${changes} warten). Klicken zum erneut Versuchen.`]
-      : n || s.syncing
+      : b.current
+        ? ['busy', 'cloudUp', `Video „${b.current}“ wird in Dropbox gesichert … ${Math.round(b.progress * 100)} %${b.waiting > 1 ? ` (noch ${b.waiting - 1} weitere)` : ''}. Bitte Matchframe offen lassen.`]
+        : n || s.syncing
         ? ['busy', 'cloudUp', `Wird nach Dropbox hochgeladen … (${changes})`]
         : ['ok', 'cloud', 'Alles in Dropbox gespeichert']
   return (

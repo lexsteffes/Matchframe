@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Sidebar } from './components/Sidebar'
 import * as dbx from './lib/dropbox'
 import { startSync } from './lib/sync'
+import { startBackups } from './lib/videoBackup'
 import { useRoute } from './lib/router'
 import { AnalyseView } from './views/AnalyseView'
 import { ConnectView } from './views/ConnectView'
@@ -31,6 +32,7 @@ export default function App() {
       }
       if (dbx.isConnected()) {
         startSync()
+        startBackups()
         dbx
           .accountName()
           .then((name) => {

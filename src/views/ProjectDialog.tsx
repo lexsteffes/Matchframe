@@ -3,6 +3,7 @@ import { Modal } from '../components/Modal'
 import { VideoPicker } from '../components/VideoPicker'
 import { todayIso } from '../lib/format'
 import { loadSquad, projectFolderId, saveProject, type Project } from '../lib/store'
+import { ensureBackups } from '../lib/videoBackup'
 
 export function ProjectDialog({ project, onClose, onSaved }: { project?: Project; onClose: () => void; onSaved: (p: Project) => void }) {
   const [home, setHome] = useState(project?.home ?? '')
@@ -50,6 +51,7 @@ export function ProjectDialog({ project, onClose, onSaved }: { project?: Project
         video,
       })
       onSaved(saved)
+      if (saved.video?.source === 'local' && !saved.video.path) void ensureBackups()
     } catch (err) {
       setError((err as Error).message)
       setSaving(false)
