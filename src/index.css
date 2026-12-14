@@ -649,3 +649,6 @@ body.mf-focus .sidebar { display: none; }
 .backup.no { color: #F59E0B; background: #2a2113; }
 .backup.unknown { color: var(--muted); background: var(--panel-2); }
 .panel.free-space { flex-direction: row; }
+.up-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.up-progress .bar { width: 90px; height: 6px; border-radius: 3px; background: #1c2226; overflow: hidden; display: block; }
+.up-progress .bar span { display: block; height: 100%; background: var(--accent); }

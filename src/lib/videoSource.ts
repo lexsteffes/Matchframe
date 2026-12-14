@@ -71,3 +71,23 @@ export async function resolveExportSource(p: Project): Promise<string | File> {
   }
   return src.url
 }
+
+/**
+ * Lädt das Video eines Spiels von diesem Gerät nach Dropbox (/videos/…), damit es auf
+ * anderen Geräten (Arbeits-PC, iPad) verfügbar ist. Gibt den Dropbox-Pfad zurück.
+ */
+export async function backupVideo(
+  v: NonNullable<Project['video']>,
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<string> {
+  const file = await getVideoFileFor(v)
+  if (!file) throw new Error('Das Video liegt nicht auf diesem Gerät.')
+  const existing = await findDropboxCopy(v.name, file.size).catch(() => undefined)
+  if (existing) {
+    onProgress?.(1)
+    return existing.path_display
+  }
+  const entry = await dbx.uploadLarge(`/videos/${v.name}`, file, onProgress, signal)
+  return entry.path_display
+}

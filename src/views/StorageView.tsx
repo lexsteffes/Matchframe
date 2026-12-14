@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { fmtBytes, fmtDate } from '../lib/format'
 import { deleteLocalVideo, lastUsed, listLocalVideos, localVideosSupported, storageEstimate, type LocalVideo } from '../lib/localVideos'
-import { listProjects, listVideos, type Project } from '../lib/store'
+import { listProjects, listVideos, saveProject, type Project } from '../lib/store'
+import { backupVideo } from '../lib/videoSource'
 
 const OLD_DAYS = 28
 const DAY = 86_400_000
@@ -20,6 +21,25 @@ export function StorageView() {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [est, setEst] = useState<{ usage: number; quota: number } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState<{ id: string; progress: number } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const backup = async (r: Row) => {
+    setError(null)
+    setUploading({ id: r.v.id, progress: 0 })
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    try {
+      const path = await backupVideo({ source: 'local', localId: r.v.id, name: r.v.name, size: r.v.size }, (p) => setUploading({ id: r.v.id, progress: p }))
+      for (const g of r.games) if (g.video && !g.video.path) await saveProject({ ...g, video: { ...g.video, path } })
+    } catch (e) {
+      setError('Sichern in Dropbox fehlgeschlagen: ' + (e as Error).message)
+    } finally {
+      window.removeEventListener('beforeunload', warn)
+      setUploading(null)
+      load()
+    }
+  }
 
   const load = useCallback(async () => {
     const [videos, projects] = await Promise.all([listLocalVideos(), listProjects().catch(() => [] as Project[])])
@@ -67,6 +87,7 @@ export function StorageView() {
         </div>
       </header>
 
+      {error && <div className="alert err">{error}</div>}
       {!localVideosSupported() && <div className="alert err">Dieser Browser unterstützt keinen lokalen Videospeicher (z. B. im privaten Fenster).</div>}
 
       {est && est.quota > 0 && (
@@ -125,6 +146,19 @@ export function StorageView() {
                 <span className={'backup ' + (r.backed === true ? 'ok' : r.backed === false ? 'no' : 'unknown')} title={r.backed === false ? 'Liegt nur auf diesem Gerät – beim Entfernen ginge das Video verloren, wenn du das Original nicht mehr hast.' : undefined}>
                   {r.backed === true ? 'In Dropbox gesichert' : r.backed === false ? 'Nur auf diesem Gerät' : 'Sicherung unbekannt (offline)'}
                 </span>
+                {r.backed === false &&
+                  (uploading?.id === r.v.id ? (
+                    <span className="up-progress" title="Bitte dieses Fenster offen lassen">
+                      <span className="bar">
+                        <span style={{ width: `${uploading.progress * 100}%` }} />
+                      </span>
+                      {Math.round(uploading.progress * 100)} %
+                    </span>
+                  ) : (
+                    <button className="btn ghost small" disabled={!!uploading} onClick={() => backup(r)} title="Video nach Dropbox hochladen, damit es auf allen Geräten verfügbar ist">
+                      <Icon name="upload" size={14} /> In Dropbox sichern
+                    </button>
+                  ))}
                 <span className="muted nowrap">{fmtBytes(r.v.size)}</span>
                 <button
                   className="icon-btn"

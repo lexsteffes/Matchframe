@@ -8,6 +8,7 @@ import * as dbx from '../lib/dropbox'
 import { fmtDate } from '../lib/format'
 import { getVideoFileFor, importLocalVideo, importLocalVideoFromUrl, localVideosSupported } from '../lib/localVideos'
 import { findDropboxCopy, loadProject, loadSquad, newId, saveProject, type Player, type Project, type Tag } from '../lib/store'
+import { backupVideo } from '../lib/videoSource'
 import { ProjectDialog } from './ProjectDialog'
 
 export function AnalyseView({ projectId }: { projectId: string }) {
@@ -36,6 +37,9 @@ export function AnalyseView({ projectId }: { projectId: string }) {
   const videoRef = video ? (isLocal ? 'local:' + video.localId : 'dropbox:' + video.path) : null
   const [missingLocal, setMissingLocal] = useState(false)
   /** Lokale Kopie fehlt, Video läuft aus dem Dropbox-Backup */
+  /** Video liegt nur auf diesem Gerät (nicht in Dropbox) */
+  const [noBackup, setNoBackup] = useState(false)
+  const [backingUp, setBackingUp] = useState<number | null>(null)
   const [fallback, setFallback] = useState<{ path: string; link: string; kind: 'backup' | 'dropbox' } | null>(null)
   const projectRef = useRef(project)
   projectRef.current = project
@@ -99,6 +103,7 @@ export function AnalyseView({ projectId }: { projectId: string }) {
     setVideoError(null)
     setMissingLocal(false)
     setFallback(null)
+    setNoBackup(false)
     const offlineMsg = `Das Video „${v.name}“ liegt nicht auf diesem Gerät und ist ohne Internet nicht verfügbar. Sobald wieder Internet da ist, kannst du es hier auf dem Gerät speichern.`
     // Liegt das Video schon auf diesem Gerät (egal ob als lokales Video oder als Kopie aus Dropbox)?
     const local = await getVideoFileFor(v)
@@ -111,7 +116,10 @@ export function AnalyseView({ projectId }: { projectId: string }) {
       if (file) {
         setSrc(URL.createObjectURL(file))
         // im Hintergrund prüfen, ob das Original auch in Dropbox liegt
-        if (!v.path) findDropboxCopy(v.name, v.size).then((c) => c && rememberBackup(c.path_display)).catch(() => {})
+        if (!v.path)
+          findDropboxCopy(v.name, v.size)
+            .then((c) => (c ? rememberBackup(c.path_display) : setNoBackup(true)))
+            .catch(() => {})
         return
       }
       // lokale Kopie fehlt → Backup in Dropbox suchen
@@ -330,10 +338,11 @@ export function AnalyseView({ projectId }: { projectId: string }) {
             <div className="video-empty">
               <Icon name="video" size={32} />
               <p>
-                Das Video „{project.video.name}“ ist auf diesem Mac nicht (mehr) im Matchframe-Speicher.
+                Das Video „{project.video.name}“ liegt nicht auf diesem Gerät und ist (noch) nicht in Dropbox gesichert.
                 <br />
-                Wähle die Originaldatei erneut aus – Tags und Notizen bleiben erhalten. Tipp: Liegt das Original in Dropbox
-                (Apps/Matchframe), findet Matchframe es künftig automatisch.
+                Am einfachsten: Auf dem Gerät, auf dem du das Video hinzugefügt hast, unter „Lokale Videos“ auf „In Dropbox sichern“ klicken – danach ist es hier automatisch da.
+                <br />
+                Oder hier die Originaldatei auswählen – Tags und Zeichnungen bleiben erhalten.
               </p>
               {readding !== null ? (
                 <div className="bar" style={{ width: 240 }}>
@@ -341,13 +350,52 @@ export function AnalyseView({ projectId }: { projectId: string }) {
                 </div>
               ) : (
                 <label className="btn primary file-input">
-                  Video vom Mac auswählen …
+                  Video auswählen …
                   <input type="file" accept="video/*" onChange={(e) => e.target.files?.[0] && storeLocally(e.target.files[0])} />
                 </label>
               )}
             </div>
           )}
           {project.video && !videoError && !missingLocal && !src && <div className="video-empty muted">Lade Video …</div>}
+          {noBackup && !project.video?.path && (
+            <div className="banner">
+              <Icon name="dropbox" size={18} />
+              <span className="grow">
+                {backingUp !== null
+                  ? `Sichere das Video in Dropbox … ${Math.round(backingUp * 100)} % – bitte dieses Fenster offen lassen.`
+                  : 'Dieses Video liegt nur auf diesem Gerät. Damit du es auch auf anderen Geräten (z. B. Arbeits-PC oder iPad) nutzen kannst, sichere es in Dropbox.'}
+              </span>
+              {backingUp === null && (
+                <>
+                  <button
+                    className="btn primary small"
+                    onClick={async () => {
+                      const v = projectRef.current?.video
+                      if (!v) return
+                      setBackingUp(0)
+                      const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+                      window.addEventListener('beforeunload', warn)
+                      try {
+                        const path = await backupVideo(v, setBackingUp)
+                        rememberBackup(path)
+                        setNoBackup(false)
+                      } catch (e) {
+                        setVideoError('Sichern in Dropbox fehlgeschlagen: ' + (e as Error).message)
+                      } finally {
+                        window.removeEventListener('beforeunload', warn)
+                        setBackingUp(null)
+                      }
+                    }}
+                  >
+                    In Dropbox sichern
+                  </button>
+                  <button className="icon-btn" onClick={() => setNoBackup(false)} aria-label="Hinweis ausblenden" title="Hinweis ausblenden">
+                    <Icon name="close" size={16} />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {fallback && (
             <div className="banner">
               <Icon name="dropbox" size={18} />
