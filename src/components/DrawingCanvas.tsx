@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { defaultCurve, drawCaption, drawShapes, handlesOf, hitShape, moveShape, setHandle, type CaptionPos, type Pt, type Shape } from '../lib/drawing'
 import { newId } from '../lib/store'
 
+const SPOT_R = 0.03
+
 export type Tool = 'select' | 'arrow' | 'path' | 'line' | 'area' | 'spot' | 'ring' | 'text' | 'free'
 export type ArrowStyle = 'straight' | 'dashed' | 'curved'
 
@@ -46,6 +48,7 @@ export function DrawingCanvas({
   const [rect, setRect] = useState({ left: 0, top: 0, w: 0, h: 0 })
   const [draft, setDraft] = useState<Shape | null>(null)
   const [hover, setHover] = useState<Pt | null>(null)
+  const spotSized = useRef(false)
   const gesture = useRef<null | { kind: 'move'; start: Pt; orig: Shape } | { kind: 'handle'; key: string } | { kind: 'draw' }>(null)
 
   // Bildbereich des Videos (object-fit: contain) bestimmen
@@ -172,7 +175,8 @@ export function DrawingCanvas({
         break
       case 'spot':
       case 'ring':
-        setDraft({ id, t: 'spot', p, r: 0.03, color, ring: tool === 'ring' || undefined })
+        spotSized.current = false
+        setDraft({ id, t: 'spot', p, r: SPOT_R, color, ring: tool === 'ring' || undefined })
         gesture.current = { kind: 'draw' }
         break
       case 'text': {
@@ -210,7 +214,13 @@ export function DrawingCanvas({
       else if (draft.t === 'free') {
         const last = draft.pts[draft.pts.length - 1]
         if (Math.hypot((p[0] - last[0]) * rect.w, (p[1] - last[1]) * rect.h) > 3) setDraft({ ...draft, pts: [...draft.pts, p] })
-      } else if (draft.t === 'spot') setDraft({ ...draft, r: Math.max(0.015, Math.abs(p[0] - draft.p[0])) })
+      } else if (draft.t === 'spot') {
+        // Klick = immer gleiche Standardgröße; erst bewusstes Ziehen ändert den Kreis
+        const d = Math.abs(p[0] - draft.p[0])
+        if (!spotSized.current && d * rect.w < 20) return
+        spotSized.current = true
+        setDraft({ ...draft, r: Math.max(0.015, d) })
+      }
     } else if (g.kind === 'move') {
       const moved = moveShape(g.orig, p[0] - g.start[0], p[1] - g.start[1])
       onChange?.(
